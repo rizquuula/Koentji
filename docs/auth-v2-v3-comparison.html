@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Koentji · Auth v2 vs v3</title>
+<style>
+:root{--ink:#162c37;--muted:#5b6e77;--line:#d8e2e5;--paper:#fff;--canvas:#f1f5f5;--navy:#102d38;--v2:#66508c;--v2-bg:#f2edf8;--v3:#086d63;--v3-bg:#e5f5ef;--code:#112933;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--canvas)}button,a,summary{-webkit-tap-highlight-color:transparent}button{font:inherit;cursor:pointer}a{color:#08685f;text-underline-offset:.2em}button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #1a9c96;outline-offset:4px}h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.2}code{font-family:var(--mono);font-size:.89em;overflow-wrap:anywhere}.wrap{width:min(1240px,calc(100% - 64px));margin:auto}.masthead{padding:42px 0 38px;background:var(--navy);color:#fff;border-top:5px solid #62d2b3}.topline{display:flex;justify-content:space-between;align-items:center;gap:18px}.eyebrow{color:#a9ddcf;letter-spacing:.12em;text-transform:uppercase;font-size:12px;font-weight:750}.print{background:transparent;border:1px solid #57747c;border-radius:7px;color:#fff;padding:8px 14px;font-size:13px}.masthead h1{font-size:clamp(34px,5.2vw,64px);letter-spacing:-.045em;margin:20px 0 16px}.masthead .lead{max-width:800px;color:#e0eeef;font-size:18px;line-height:1.65}.meta{color:#aac3ca;font-size:12px;margin-top:21px}.overview{padding-top:26px}.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.fact{padding:20px 22px;background:var(--paper);border:1px solid var(--line);border-radius:10px}.fact .label{font-size:11px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.fact strong{display:block;font-size:21px;letter-spacing:-.02em;margin:7px 0 5px}.fact p{font-size:14px;color:var(--muted)}.intro-note{padding:16px 20px;background:#e7efef;border:1px solid #d0dddd;border-radius:9px;margin-top:16px;font-size:14px}.intro-note strong{color:var(--v3)}.tabs{display:flex;gap:7px;margin-top:25px;padding:0 0 14px;overflow-x:auto}.tab{white-space:nowrap;padding:11px 18px;background:transparent;border:1px solid #c3d1d5;border-radius:8px;color:var(--ink);font-size:14px;font-weight:650}.tab[aria-selected="true"]{background:var(--navy);color:#fff;border-color:var(--navy)}.panel{padding:10px 0 24px}.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:10px 0 21px}.section-head h2{font-size:26px;letter-spacing:-.025em}.section-head p{margin-top:8px;color:var(--muted);max-width:780px;font-size:15px}.pills{display:flex;gap:6px;flex-wrap:wrap}.pill{font-size:11px;padding:4px 9px;background:#e5edef;color:#385561;border-radius:30px;font-weight:650;white-space:nowrap}.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.column{min-width:0}.column-label{display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--line);padding:12px 2px;margin-bottom:16px}.version{padding:3px 9px;border-radius:5px;font-weight:750;font-size:12px}.v2 .version{color:var(--v2);background:var(--v2-bg)}.v3 .version{color:var(--v3);background:var(--v3-bg)}.column-label h3{font-size:17px}.column-label small{font-size:12px;color:var(--muted);margin-left:auto}.code-block{background:var(--code);color:#dcebf0;border:1px solid #254450;border-radius:9px;overflow:hidden;margin:14px 0 8px}.code-head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;background:#1c3742;border-bottom:1px solid #35505a;color:#cfdee2;font-size:11px;font-weight:650}.copy{flex:none;background:#2a4854;border:1px solid #4c6973;color:#fff;border-radius:5px;padding:3px 9px;font-size:11px}.copy:hover{background:#365c6b}pre{margin:0;max-height:520px;overflow:auto;padding:17px 18px;font:12px/1.65 var(--mono);tab-size:2}pre code{font:inherit;overflow-wrap:normal;white-space:pre}.caption{font-size:12px;line-height:1.65;color:var(--muted);margin:7px 3px 19px}.note{font-size:14px;padding:15px 18px;border-radius:8px;background:var(--paper);border:1px solid var(--line);margin:17px 0}.note strong{display:block;margin-bottom:5px}.note.v3-note{background:var(--v3-bg);border-color:#bfdfd1}.note.warning{background:#fff4df;border-color:#e5d6ae}.subhead{font-size:19px;margin:26px 0 12px}.step-list{list-style:none;margin:16px 0 21px;padding:0;counter-reset:step}.step-list li{counter-increment:step;display:grid;grid-template-columns:27px minmax(0,1fr);gap:11px;font-size:14px;padding:11px 0;border-bottom:1px solid var(--line)}.step-list li:before{content:counter(step);width:25px;height:25px;display:grid;place-items:center;border-radius:50%;background:var(--v3-bg);color:var(--v3);font-size:12px;font-weight:750}.step-list li strong{display:block}.step-list li p{color:var(--muted);font-size:13px;margin-top:3px}.wire-flow{display:flex;gap:9px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 17px;font-size:13px}.wire-flow .node{padding:6px 9px;background:#eaf2f1;border-radius:5px;font-weight:650}.wire-flow .arrow{color:#63828b}.wire-flow .hint{font-size:12px;color:var(--muted);width:100%;margin-top:2px}details{border:1px solid var(--line);border-radius:9px;background:var(--paper);margin:18px 0}summary{cursor:pointer;padding:15px 18px;font-size:14px;font-weight:650}details>.detail-body{padding:0 18px 8px}.detail-body p{font-size:14px;color:var(--muted);margin-bottom:14px}.detail-body .code-block{margin-top:8px}.matrix-section{padding:20px 0 28px;border-top:1px solid #cddadd}.matrix-section h2{font-size:23px;margin:8px 0 7px}.matrix-section>p{font-size:14px;color:var(--muted)}.table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin-top:17px}table{border-collapse:collapse;width:100%;font-size:13px;min-width:670px}th,td{text-align:left;padding:13px 17px;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#e8eff0;font-size:12px}tbody th{width:19%;font-weight:650}tbody td{width:40.5%;color:#3d555f}tr:last-child>*{border-bottom:0}.checklist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:17px}.checklist article{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:19px 21px}.checklist h3{font-size:16px;margin-bottom:9px}.checklist ul{padding-left:18px;margin:0;color:var(--muted);font-size:13px}.checklist li+li{margin-top:6px}.footer{padding:24px 0 32px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}.footer p+p{margin-top:7px}#copy-status{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 17px;border-radius:8px;color:#fff;background:#102d38;box-shadow:0 5px 25px #102d3833;font-size:13px;pointer-events:none;opacity:0;transition:opacity .15s}#copy-status.visible{opacity:1}
+@media(max-width:820px){.wrap{width:calc(100% - 36px)}.columns{grid-template-columns:1fr;gap:22px}.facts{gap:9px}.fact{padding:16px}.fact strong{font-size:18px}.section-head{display:block}.pills{margin-top:13px}.masthead{padding:26px 0 29px}.checklist{grid-template-columns:1fr}.column-label small{font-size:11px}pre{font-size:11.5px}}
+@media(max-width:520px){.wrap{width:calc(100% - 28px)}.facts{grid-template-columns:1fr}.fact{padding:14px 17px}.fact strong{font-size:18px;margin:3px 0}.fact p{font-size:12px}.masthead .lead{font-size:16px}.masthead h1{font-size:39px}.print{font-size:11px;padding:7px 10px}.eyebrow{font-size:10px}.section-head h2{font-size:23px}.intro-note{font-size:13px}.tab{padding:9px 13px;font-size:12px}.column-label h3{font-size:15px}.code-head{padding:10px 12px;font-size:10px}pre{padding:15px 13px}.column-label small{margin-left:0}.topline{gap:12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#copy-status{transition:none}}
+@media print{@page{size:A4;margin:13mm}body{background:#fff;font-size:10pt}.wrap{width:100%}.masthead{background:#fff;color:var(--ink);border-top:2pt solid var(--v3);padding:7pt 0 15pt}.masthead h1{font-size:28pt;margin:8pt 0}.masthead .lead,.meta,.eyebrow{color:var(--muted)}.masthead .lead{font-size:10pt}.print,.tabs,.copy,#copy-status{display:none!important}[role=tabpanel][hidden]{display:block!important}.panel{break-before:page}.section-head h2{font-size:18pt}.facts{gap:8pt}.fact{padding:10pt}.fact strong{font-size:13pt}.fact p{font-size:9pt}.overview{padding-top:12pt}.intro-note{padding:9pt;font-size:9pt}.columns{grid-template-columns:1fr 1fr;gap:12pt}.code-block{background:#f0f4f5;color:#162c37;border-color:#ccd9de;break-inside:avoid}.code-head{background:#e1eaed;color:#213b47;border-color:#ccd9de;font-size:7pt}pre{max-height:none;overflow:visible;font-size:6.6pt;line-height:1.5;padding:9pt;white-space:pre-wrap}pre code{white-space:pre-wrap;overflow-wrap:anywhere}.caption{font-size:8pt}.note{padding:9pt;font-size:9pt;break-inside:avoid}.table-scroll{overflow:visible}table{min-width:0;font-size:8pt}th,td{padding:8pt}.checklist{grid-template-columns:1fr 1fr}.checklist li{font-size:8pt}.footer{font-size:8pt}.step-list li{font-size:9pt}details{break-inside:avoid}.detail-body{display:block!important}summary{list-style:none}h2,h3{break-after:avoid}}
+</style>
+</head>
+<body>
+<header class="masthead"><div class="wrap"><div class="topline"><p class="eyebrow">Koentji · Protocol reference</p><button type="button" class="print" id="print-button">Print / Save PDF</button></div><h1>Auth v2 vs v3</h1><p class="lead">V2 sends a license credential with each authentication call. V3 enrolls an installation, then renews short-lived authorization by proving ownership of its signing key.</p><p class="meta">Implemented contract at 5559dc7 · 3 December 2026 · Synthetic examples · Standalone, offline reference</p></div></header>
+<main class="wrap">
+<section class="overview" aria-label="Key differences"><div class="facts"><article class="fact"><p class="label">V2 · Existing contract</p><strong>Credential + device</strong><p>Successful JSON authentication debits business quota.</p></article><article class="fact"><p class="label">V3 · Routine renewal</p><strong>Installation proof</strong><p>A fresh challenge, signed request, and encrypted lease. No raw credential.</p></article><article class="fact"><p class="label">V3 · Authorization window</p><strong>At most 5 minutes</strong><p>Lease expiry is capped by subscription expiry. Renewal does not debit business quota.</p></article></div><p class="intro-note"><strong>Reading the examples:</strong> JSON shown for v3 activation, renewal, and their results is the <strong>decoded content inside JOSE</strong>, not the HTTP body. Protected endpoints exchange compact encrypted tokens. Both versions still need verified HTTPS for real network use.</p></section>
+<nav class="tabs" role="tablist" aria-label="Compare authentication flows"><button class="tab" role="tab" id="tab-routine" aria-selected="true" aria-controls="routine" tabindex="0">1. Routine authentication</button><button class="tab" role="tab" id="tab-activation" aria-selected="false" aria-controls="activation" tabindex="-1">2. First activation</button><button class="tab" role="tab" id="tab-failures" aria-selected="false" aria-controls="failures" tabindex="-1">3. Denials &amp; retries</button></nav>
+<section class="panel" role="tabpanel" id="routine" aria-labelledby="tab-routine" tabindex="0">
+<div class="section-head"><div><h2>The call an addon makes during use</h2><p>The v3 example assumes the installation is already enrolled. Obtain and verify a fresh <code>auth</code> challenge before sending this renewal.</p></div><div class="pills"><span class="pill">V2: JSON</span><span class="pill">V3: sign → encrypt</span></div></div>
+<div class="columns"><article class="column v2"><div class="column-label"><span class="version">V2</span><h3>POST /v2/auth</h3><small>Existing legacy alias</small></div><div class="code-block"><div class="code-head"><span>V2 request · JSON</span><button type="button" class="copy" data-copy="v2-request" aria-label="Copy V2 request · JSON">Copy</button></div><pre tabindex="0"><code id="v2-request" data-kind="json">{
+  &quot;auth_key&quot;: &quot;klab_example_license_001&quot;,
+  &quot;auth_device&quot;: &quot;pos-terminal-01&quot;,
+  &quot;rate_limit_usage&quot;: 1
+}</code></pre></div><p class="caption">Assumes an existing, eligible key row bound to this device.</p><div class="code-block"><div class="code-head"><span>V2 response · HTTP 200 · JSON</span><button type="button" class="copy" data-copy="v2-response" aria-label="Copy V2 response · HTTP 200 · JSON">Copy</button></div><pre tabindex="0"><code id="v2-response" data-kind="json">{
+  &quot;status&quot;: &quot;success&quot;,
+  &quot;data&quot;: {
+    &quot;key&quot;: &quot;klab_example_license_001&quot;,
+    &quot;device&quot;: &quot;pos-terminal-01&quot;,
+    &quot;subscription&quot;: &quot;basic&quot;,
+    &quot;username&quot;: &quot;Example Operator&quot;,
+    &quot;email&quot;: &quot;operator@example.invalid&quot;,
+    &quot;valid_until&quot;: &quot;2027-01-01T00:00:00+00:00&quot;,
+    &quot;rate_limit_remaining&quot;: 999
+  }
+}</code></pre></div><p class="caption">Example: 1 unit consumed from 1,000. The response echoes the credential and operator fields.</p><div class="note"><strong>What the client receives</strong>A normal JSON result with the credential, device, optional operator fields, subscription expiry, and remaining quota. The body is not an independently signed v3-style lease.</div></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>POST /v3/auth</h3><small>Renew an enrolled installation</small></div><div class="code-block"><div class="code-head"><span>V3 request · decoded signed claims</span><button type="button" class="copy" data-copy="v3-request" aria-label="Copy V3 request · decoded signed claims">Copy</button></div><pre tabindex="0"><code id="v3-request" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;koentji&quot;,
+  &quot;operation&quot;: &quot;auth&quot;,
+  &quot;method&quot;: &quot;POST&quot;,
+  &quot;path&quot;: &quot;/v3/auth&quot;,
+  &quot;request_id&quot;: &quot;scI9MlxCV8LsCM3sl1KrqKX-qCJM_M_EXwp4Jg3WHgM&quot;,
+  &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;,
+  &quot;challenge_id&quot;: &quot;N5f_og99-kRkmrncn-bNDZn2xqUGQsZxejSHIf-u9kQ&quot;,
+  &quot;installation_id&quot;: &quot;d5yoRPWMJPPbOxF1f1BxRpxJ8U-VucuSkbtP9eg60Bk&quot;
+}</code></pre></div><p class="caption">Signed by the installation key, then encrypted to the server. No raw credential or public JWKs in renewal.</p><div class="code-block"><div class="code-head"><span>V3 response · decoded verified lease</span><button type="button" class="copy" data-copy="v3-response" aria-label="Copy V3 response · decoded verified lease">Copy</button></div><pre tabindex="0"><code id="v3-response" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;iss&quot;: &quot;koentji&quot;,
+  &quot;aud&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;operation&quot;: &quot;auth&quot;,
+  &quot;request_id&quot;: &quot;scI9MlxCV8LsCM3sl1KrqKX-qCJM_M_EXwp4Jg3WHgM&quot;,
+  &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;,
+  &quot;challenge_id&quot;: &quot;N5f_og99-kRkmrncn-bNDZn2xqUGQsZxejSHIf-u9kQ&quot;,
+  &quot;license_id&quot;: &quot;AMVFbvre6t_E2HM6tJtXjDRA7r9tMsq_SuWY8mBbwYI&quot;,
+  &quot;installation_id&quot;: &quot;d5yoRPWMJPPbOxF1f1BxRpxJ8U-VucuSkbtP9eg60Bk&quot;,
+  &quot;signing_key_thumbprint&quot;: &quot;URly-ykAg7gvQHdZqx0sBPIEI3tcje9cKB9u0SjgWKs&quot;,
+  &quot;encryption_key_thumbprint&quot;: &quot;2kLs0QQFoY601DOoyuop578fOEuh40l79fb-uSvqfX0&quot;,
+  &quot;authorization_epoch&quot;: 1,
+  &quot;iat&quot;: 1796256060,
+  &quot;lease_id&quot;: &quot;ajs0VInfF-MOb7bp3Ihyftv9Nbit0Bhy6sd7AMzap6A&quot;,
+  &quot;exp&quot;: 1796256360,
+  &quot;subscription&quot;: &quot;basic&quot;,
+  &quot;features&quot;: [
+    &quot;basic&quot;
+  ]
+}</code></pre></div><p class="caption">No status/data wrapper. The addon verifies the complete envelope and claims before accepting the lease.</p><div class="note v3-note"><strong>What changes</strong>No <code>license_key</code>, <code>legacy_device</code>, or public JWKs in renewal. The server checks the registered signing key and encrypts the result to the registered encryption key.</div></article></div>
+<h3 class="subhead">What actually travels over HTTP</h3><div class="columns"><div><div class="code-block"><div class="code-head"><span>V2 HTTP request</span><button type="button" class="copy" data-copy="v2-wire" aria-label="Copy V2 HTTP request">Copy</button></div><pre tabindex="0"><code id="v2-wire" data-kind="http">POST /v2/auth HTTP/1.1
+Host: koentji.example.invalid
+Content-Type: application/json
+
+{
+  &quot;auth_key&quot;: &quot;klab_example_license_001&quot;,
+  &quot;auth_device&quot;: &quot;pos-terminal-01&quot;,
+  &quot;rate_limit_usage&quot;: 1
+}</code></pre></div></div><div><div class="code-block"><div class="code-head"><span>V3 HTTP request · structural placeholder</span><button type="button" class="copy" data-copy="v3-wire-request" aria-label="Copy V3 HTTP request · structural placeholder">Copy</button></div><pre tabindex="0"><code id="v3-wire-request" data-kind="http">POST /v3/auth HTTP/1.1
+Host: koentji.example.invalid
+Content-Type: application/jose
+Accept: application/jose
+
+&lt;protected&gt;.&lt;wrapped-key&gt;.&lt;iv&gt;.&lt;ciphertext&gt;.&lt;tag&gt;</code></pre></div><p class="caption">The five compact JWE segments are placeholders, not runnable tokens.</p><div class="code-block"><div class="code-head"><span>V3 HTTP response · structural placeholder</span><button type="button" class="copy" data-copy="v3-wire-response" aria-label="Copy V3 HTTP response · structural placeholder">Copy</button></div><pre tabindex="0"><code id="v3-wire-response" data-kind="http">HTTP/1.1 200 OK
+Content-Type: application/jose
+Cache-Control: no-store
+
+&lt;protected&gt;.&lt;wrapped-key&gt;.&lt;iv&gt;.&lt;ciphertext&gt;.&lt;tag&gt;</code></pre></div></div></div><div class="wire-flow" aria-label="V3 cryptographic envelope"><span class="node">JSON claims</span><span class="arrow" aria-hidden="true">→</span><span class="node">ES256-signed JWS</span><span class="arrow" aria-hidden="true">→</span><span class="node">JWE to recipient</span><p class="hint">JWS: 3 segments. JWE: 5 segments. JWE uses ECDH-ES+A256KW and A256GCM with separate P-256 signing and encryption keys.</p></div>
+<details><summary>Where does the fresh challenge come from?</summary><div class="detail-body"><p>First trust <code>GET /v3/keys</code> by verifying its manifest against the bundled root. Send this request to <code>POST /v3/challenge</code>. Verify the signed response, its operation, nonce, key ID, and validity before constructing the renewal.</p><div class="code-block"><div class="code-head"><span>Challenge request · application/json</span><button type="button" class="copy" data-copy="challenge-request" aria-label="Copy Challenge request · application/json">Copy</button></div><pre tabindex="0"><code id="challenge-request" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;operation&quot;: &quot;auth&quot;,
+  &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;
+}</code></pre></div><div class="code-block"><div class="code-head"><span>Challenge response · decoded verified JWS</span><button type="button" class="copy" data-copy="challenge-response" aria-label="Copy Challenge response · decoded verified JWS">Copy</button></div><pre tabindex="0"><code id="challenge-response" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;iss&quot;: &quot;koentji&quot;,
+  &quot;aud&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;operation&quot;: &quot;auth&quot;,
+  &quot;challenge_id&quot;: &quot;N5f_og99-kRkmrncn-bNDZn2xqUGQsZxejSHIf-u9kQ&quot;,
+  &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;,
+  &quot;encryption_kid&quot;: &quot;trial-enc&quot;,
+  &quot;iat&quot;: 1796256060,
+  &quot;exp&quot;: 1796256120
+}</code></pre></div><p class="caption">The actual response is a compact signed JWS with three segments; it is not encrypted.</p><p>Each real client nonce and request ID uses 32 cryptographically random bytes encoded as unpadded base64url. The illustrative identifiers here are synthetic 43-character values. The example times are fixed Unix seconds, not live timestamps.</p></div></details>
+</section>
+<section class="panel" role="tabpanel" id="activation" aria-labelledby="tab-activation" tabindex="0" hidden>
+<div class="section-head"><div><h2>First activation: bind an installation</h2><p>The operator still issues a license in Koentji. V3 activation enrolls an existing eligible row; it does not create a free license or merge other device rows.</p></div><div class="pills"><span class="pill">Keys generated by addon</span><span class="pill">Credential sent inside JWE</span></div></div>
+<div class="columns"><article class="column v2"><div class="column-label"><span class="version">V2</span><h3>Start with the same auth call</h3></div><div class="code-block"><div class="code-head"><span>V2 request · JSON</span><button type="button" class="copy" data-copy="v2-request-activation" aria-label="Copy V2 request · JSON">Copy</button></div><pre tabindex="0"><code id="v2-request-activation" data-kind="json">{
+  &quot;auth_key&quot;: &quot;klab_example_license_001&quot;,
+  &quot;auth_device&quot;: &quot;pos-terminal-01&quot;,
+  &quot;rate_limit_usage&quot;: 1
+}</code></pre></div><p class="caption">Assumes an existing, eligible key row bound to this device.</p><div class="note"><strong>No separate installation-key enrollment</strong>The server checks the supplied credential and device. An unclaimed sentinel row can adopt its first real device; the endpoint still returns the ordinary legacy JSON envelope.</div><ol class="step-list"><li><div><strong>Receive the operator-issued key</strong><p>The addon keeps the credential and device information required by the existing integration.</p></div></li><li><div><strong>POST /v2/auth</strong><p>Submit the key and device, plus the business quota units to consume.</p></div></li><li><div><strong>Handle the existing JSON result</strong><p>Success is HTTP 200 with status/data. Existing error envelopes and quota behavior remain intact.</p></div></li></ol></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>Bootstrap, challenge, activate</h3></div><ol class="step-list"><li><div><strong>GET /v3/keys</strong><p>Verify the root-signed manifest using bundled trust, minimum epoch, key roles, and active periods.</p></div></li><li><div><strong>POST /v3/challenge</strong><p>Use operation activate and a fresh client_nonce. Verify the signed challenge before disclosing the credential.</p></div></li><li><div><strong>POST /v3/activate</strong><p>Sign with the installation signing key, then encrypt to the server key selected by the verified challenge.</p></div></li><li><div><strong>Verify and keep the enrollment</strong><p>Validate the encrypted/signed receipt and nested first lease. Protect the private keys and store the returned opaque identity.</p></div></li></ol></article></div>
+<div class="columns"><div class="column v3"><div class="code-block"><div class="code-head"><span>Activation · decoded signed claims</span><button type="button" class="copy" data-copy="activation-request" aria-label="Copy Activation · decoded signed claims">Copy</button></div><pre tabindex="0"><code id="activation-request" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;koentji&quot;,
+  &quot;operation&quot;: &quot;activate&quot;,
+  &quot;method&quot;: &quot;POST&quot;,
+  &quot;path&quot;: &quot;/v3/activate&quot;,
+  &quot;request_id&quot;: &quot;fBBILhyUiolwTsLwEWv8TuMdMqlGdZdABhYNo4ukdQY&quot;,
+  &quot;client_nonce&quot;: &quot;tsHvOoliEZZ8I8aML7S9xbkNDTJVgV9jSSVqD0NMDBw&quot;,
+  &quot;challenge_id&quot;: &quot;QvU2nq2Dnw8xNG1fGbq_zvQAspnATi1uwht32ICyZqU&quot;,
+  &quot;license_key&quot;: &quot;klab_example_license_001&quot;,
+  &quot;legacy_device&quot;: &quot;pos-terminal-01&quot;,
+  &quot;signing_jwk&quot;: {
+    &quot;kty&quot;: &quot;EC&quot;,
+    &quot;crv&quot;: &quot;P-256&quot;,
+    &quot;x&quot;: &quot;bmoB7Nm0wju9Jqfhr8kinqLg1WPnfxZTrJ6uByzGFpU&quot;,
+    &quot;y&quot;: &quot;fKx1fsA1lWXBUimPGXbR4NppxTd1qt1L63pg-cu363E&quot;
+  },
+  &quot;encryption_jwk&quot;: {
+    &quot;kty&quot;: &quot;EC&quot;,
+    &quot;crv&quot;: &quot;P-256&quot;,
+    &quot;x&quot;: &quot;n6F83lYblsfMg59iqElMPjDbCECWHYCOU6jVWRWTjhQ&quot;,
+    &quot;y&quot;: &quot;63FprMMpIWtd3DqII6DYLWnw-c14UNEHyLWn9WkUJc8&quot;
+  }
+}</code></pre></div><p class="caption">The two public keys are distinct test-fixture examples. Generate new installation key pairs; keep private keys protected.</p></div><div class="column v3"><div class="code-block"><div class="code-head"><span>Activation · decoded enrollment and first lease</span><button type="button" class="copy" data-copy="activation-response" aria-label="Copy Activation · decoded enrollment and first lease">Copy</button></div><pre tabindex="0"><code id="activation-response" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;iss&quot;: &quot;koentji&quot;,
+  &quot;aud&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;operation&quot;: &quot;activate&quot;,
+  &quot;request_id&quot;: &quot;fBBILhyUiolwTsLwEWv8TuMdMqlGdZdABhYNo4ukdQY&quot;,
+  &quot;client_nonce&quot;: &quot;tsHvOoliEZZ8I8aML7S9xbkNDTJVgV9jSSVqD0NMDBw&quot;,
+  &quot;challenge_id&quot;: &quot;QvU2nq2Dnw8xNG1fGbq_zvQAspnATi1uwht32ICyZqU&quot;,
+  &quot;license_id&quot;: &quot;AMVFbvre6t_E2HM6tJtXjDRA7r9tMsq_SuWY8mBbwYI&quot;,
+  &quot;installation_id&quot;: &quot;d5yoRPWMJPPbOxF1f1BxRpxJ8U-VucuSkbtP9eg60Bk&quot;,
+  &quot;signing_key_thumbprint&quot;: &quot;URly-ykAg7gvQHdZqx0sBPIEI3tcje9cKB9u0SjgWKs&quot;,
+  &quot;encryption_key_thumbprint&quot;: &quot;2kLs0QQFoY601DOoyuop578fOEuh40l79fb-uSvqfX0&quot;,
+  &quot;authorization_epoch&quot;: 1,
+  &quot;iat&quot;: 1796256000,
+  &quot;exp&quot;: 1796256300,
+  &quot;lease&quot;: {
+    &quot;v&quot;: 3,
+    &quot;iss&quot;: &quot;koentji&quot;,
+    &quot;aud&quot;: &quot;retailplay-addon&quot;,
+    &quot;product&quot;: &quot;retailplay-addon&quot;,
+    &quot;operation&quot;: &quot;activate&quot;,
+    &quot;request_id&quot;: &quot;fBBILhyUiolwTsLwEWv8TuMdMqlGdZdABhYNo4ukdQY&quot;,
+    &quot;client_nonce&quot;: &quot;tsHvOoliEZZ8I8aML7S9xbkNDTJVgV9jSSVqD0NMDBw&quot;,
+    &quot;challenge_id&quot;: &quot;QvU2nq2Dnw8xNG1fGbq_zvQAspnATi1uwht32ICyZqU&quot;,
+    &quot;license_id&quot;: &quot;AMVFbvre6t_E2HM6tJtXjDRA7r9tMsq_SuWY8mBbwYI&quot;,
+    &quot;installation_id&quot;: &quot;d5yoRPWMJPPbOxF1f1BxRpxJ8U-VucuSkbtP9eg60Bk&quot;,
+    &quot;signing_key_thumbprint&quot;: &quot;URly-ykAg7gvQHdZqx0sBPIEI3tcje9cKB9u0SjgWKs&quot;,
+    &quot;encryption_key_thumbprint&quot;: &quot;2kLs0QQFoY601DOoyuop578fOEuh40l79fb-uSvqfX0&quot;,
+    &quot;authorization_epoch&quot;: 1,
+    &quot;iat&quot;: 1796256000,
+    &quot;lease_id&quot;: &quot;PQkvVTOaaVEL5zLIEXHScfGLB27OPfCTujYdW7gAKic&quot;,
+    &quot;exp&quot;: 1796256300,
+    &quot;subscription&quot;: &quot;basic&quot;,
+    &quot;features&quot;: [
+      &quot;basic&quot;
+    ]
+  }
+}</code></pre></div><p class="caption">The enrollment receipt contains its first lease under lease. Both share the same identity, context, and deadline. Scroll within the example for the full nested lease.</p></div></div><div class="note warning"><strong>Migration is explicit and per row</strong>Successful v3 enrollment raises the selected row's protocol floor to 3. That row then rejects v1/v2. Other rows remain eligible for their existing versions until separately enrolled. A failed v3 request must not silently downgrade an enrolled row to v2.</div><details><summary>If the addon loses the saved receipt</summary><div class="detail-body"><p>Use a fresh <code>recover</code> challenge and <code>POST /v3/activate</code> with the original credential and the same registered signing/encryption keys. Recovery returns the existing identity with <code>requires_auth: true</code> and no lease; follow it with fresh normal authentication. Recovery cannot replace lost private keys or bypass an operator reset. A reset requires the authenticated operator integration; no public HTTP reset route is supplied.</p></div></details>
+</section>
+<section class="panel" role="tabpanel" id="failures" aria-labelledby="tab-failures" tabindex="0" hidden>
+<div class="section-head"><div><h2>Denials, network errors, and retries</h2><p>In v3, the client distinguishes a verified policy denial from a transport or generic parsing failure. An HTTP status alone cannot authorize a license-state change.</p></div></div><div class="columns"><article class="column v2"><div class="column-label"><span class="version">V2</span><h3>Existing JSON denial</h3></div><div class="code-block"><div class="code-head"><span>V2 revoked response · HTTP 401 · JSON</span><button type="button" class="copy" data-copy="v2-denial" aria-label="Copy V2 revoked response · HTTP 401 · JSON">Copy</button></div><pre tabindex="0"><code id="v2-denial" data-kind="json">{
+  &quot;error&quot;: {
+    &quot;en&quot;: &quot;Authentication key already revoked and can&#x27;t be used since 2026-12-03T00:00:00+00:00.&quot;,
+    &quot;id&quot;: &quot;&lt;localized legacy message; placeholder&gt;&quot;
+  },
+  &quot;message&quot;: &quot;Authentication key already revoked and can&#x27;t be used since 2026-12-03T00:00:00+00:00.&quot;
+}</code></pre></div><p class="caption">The real error.id remains localized. Its value is an explicit placeholder here so this reference stays in English.</p><div class="note"><strong>Existing HTTP behavior</strong>Invalid, revoked, or expired credentials return 401. Exhausted business quota returns 429. Repeating a successful legacy request can consume quota again; there is no v3 request-ID result replay in this endpoint.</div></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>Signed + encrypted policy denial</h3></div><div class="code-block"><div class="code-head"><span>V3 revoked response · decoded verified denial</span><button type="button" class="copy" data-copy="v3-denial" aria-label="Copy V3 revoked response · decoded verified denial">Copy</button></div><pre tabindex="0"><code id="v3-denial" data-kind="json">{
+  &quot;v&quot;: 3,
+  &quot;iss&quot;: &quot;koentji&quot;,
+  &quot;aud&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;operation&quot;: &quot;auth&quot;,
+  &quot;request_id&quot;: &quot;O2HYtGXz33adPKPnEoJ7poCy_VpjAezHxJ0A8-2_4vc&quot;,
+  &quot;client_nonce&quot;: &quot;TNm80XakYbFd9Q7qPgjJsunL01Nr1F5gR43XAaRXres&quot;,
+  &quot;challenge_id&quot;: &quot;xjGIC1d-JNBShZSY7lmX3Afn2BkMl0UiUSREjkYq6tg&quot;,
+  &quot;installation_id&quot;: &quot;d5yoRPWMJPPbOxF1f1BxRpxJ8U-VucuSkbtP9eg60Bk&quot;,
+  &quot;authorization_epoch&quot;: 2,
+  &quot;reason&quot;: &quot;revoked&quot;,
+  &quot;iat&quot;: 1796256600,
+  &quot;exp&quot;: 1796256660
+}</code></pre></div><p class="caption">Alternative outcome from a fresh authenticated request. HTTP 401 carries signed/encrypted denial claims, valid for at most 60 seconds.</p><div class="note v3-note"><strong>Verify before acting</strong>Check the server signature, recipient and installation, request/nonce/challenge correlation, authorization epoch, reason, and signed deadline. An already-issued offline lease retains its original expiry.</div></article></div>
+<div class="columns"><div><h3 class="subhead">Exact retry after an uncertain result</h3><div class="note"><p>Retain the exact signed request and resend the original encrypted envelope. The server can replay the original encrypted result for ten minutes. Reusing the request ID with different signed bytes conflicts; generating another signature is not necessarily an exact retry.</p><p style="margin-top:10px"><strong>The original lease expiry never moves.</strong>A retained result may already be expired. Obtain a new challenge and request ID for a new renewal.</p></div></div><div><h3 class="subhead">Early failures can be ordinary JSON</h3><div class="code-block"><div class="code-head"><span>Early v3 failure · HTTP 503 · application/json</span><button type="button" class="copy" data-copy="v3-unavailable" aria-label="Copy Early v3 failure · HTTP 503 · application/json">Copy</button></div><pre tabindex="0"><code id="v3-unavailable" data-kind="json">{
+  &quot;error&quot;: &quot;V3 service unavailable.&quot;
+}</code></pre></div><p class="caption">This generic JSON error is not a signed licensing decision.</p><p class="caption">Malformed input, decryption/proof failures, and unknown identities can also produce generic errors. HTTP 429 in v3 is public-operation abuse limiting, not a debit to business quota. Keep only an already valid lease until its verified deadline; a network error never extends it.</p></div></div>
+</section>
+<section class="matrix-section" aria-labelledby="matrix-heading"><h2 id="matrix-heading">Behavior at a glance</h2><p>The current v3 trial fixes product and response audience to <code>retailplay-addon</code>.</p><div class="table-scroll" tabindex="0" aria-label="V2 and V3 behavior comparison"><table><thead><tr><th scope="col">Concern</th><th scope="col">V2 · /v2/auth</th><th scope="col">V3 · enrolled installation</th></tr></thead><tbody><tr><th scope="row">Credential exposure in app bodies</th><td>Credential in each auth request and successful JSON response.</td><td>Credential inside encrypted activation/recovery only; absent from renewal and leases.</td></tr><tr><th scope="row">Proof</th><td>Submitted credential and device binding.</td><td>Registered installation key signature plus verified one-use challenge.</td></tr><tr><th scope="row">Successful body</th><td>JSON status/data with operator fields, expiry, and quota.</td><td>Signed JWS inside recipient-encrypted JWE; opaque identity, epoch, and bounded lease.</td></tr><tr><th scope="row">Validity</th><td>valid_until represents subscription expiry; no independently signed short offline lease.</td><td>exp ≤ iat + 300 seconds, capped by subscription expiry. Fresh challenges last at most 60 seconds.</td></tr><tr><th scope="row">Business quota</th><td>Default usage 1; fractional usage supported. Zero/negative input becomes 1. Remaining is ceiled to an integer.</td><td>Activation, authorization, and recovery do not debit business quota. Business usage needs separate metering.</td></tr><tr><th scope="row">Entitlements</th><td>Subscription string or null.</td><td>Subscription plus features; currently features is the subscription label or an empty list. Product capability mapping remains addon work.</td></tr><tr><th scope="row">Retry effect</th><td>A repeat can debit quota again.</td><td>Exact signed-request retry returns the persisted original result and unchanged deadline while retained.</td></tr><tr><th scope="row">Compatibility</th><td>V1 and V2 share this legacy handler.</td><td>Explicit enrollment disables legacy authentication for that row. Unenrolled rows retain V1/V2.</td></tr></tbody></table></div>
+<div class="checklist"><article><h3>Addon work still to implement</h3><ul><li>Generate and protect distinct installation private keys.</li><li>Bundle root trust and verify all response layers and claims.</li><li>Renew before the conservative monotonic lease deadline; stop relying on an expired lease.</li><li>Keep exact pending request bytes for safe recovery from an uncertain response.</li></ul></article><article><h3>Current server-trial boundary</h3><ul><li>V3 requires explicit provider configuration; it returns 503 when disabled.</li><li>The supplied file provider uses experimental software keys and is refused in the production cookie posture.</li><li>The current implementation is server-side. It does not supply an addon renewal scheduler or production KMS.</li><li>These examples contain no live credential, private key, or valid signed token.</li></ul></article></div></section>
+</main>
+<footer class="wrap footer"><p><strong>Source of truth:</strong> <a href="../src/interface/http/auth_endpoint.rs">Legacy handler</a> · <a href="../src/auth_v3/mod.rs">V3 server</a> · <a href="auth-v3-server.md">Protocol documentation</a> · <a href="../tests/interop/auth_v3/live.go">Independent Go consumer</a>.</p><p>Examples are illustrative, not captured live traffic. IDs and timestamps are static; real challenges, proofs, signatures, and ciphertext must be freshly generated and verified.</p></footer>
+<p id="copy-status" role="status" aria-live="polite"></p>
+<script>
+(()=>{
+ const tabs=Array.from(document.querySelectorAll('[role="tab"]'));
+ function select(tab){for(const t of tabs){const active=t===tab;t.setAttribute('aria-selected',String(active));t.tabIndex=active?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!active;}}
+ for(const tab of tabs){tab.addEventListener('click',()=>select(tab));tab.addEventListener('keydown',e=>{let n=tabs.indexOf(tab);if(e.key==='ArrowRight')n=(n+1)%tabs.length;else if(e.key==='ArrowLeft')n=(n+tabs.length-1)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;else return;e.preventDefault();select(tabs[n]);tabs[n].focus();});}
+ let timer;const status=document.getElementById('copy-status');
+ for(const button of document.querySelectorAll('[data-copy]'))button.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);status.textContent='Example copied.';}catch{status.textContent='Copy is unavailable here. Select the example text and copy it manually.';}status.classList.add('visible');clearTimeout(timer);timer=setTimeout(()=>status.classList.remove('visible'),4000);});
+ document.getElementById('print-button').addEventListener('click',()=>{for(const d of document.querySelectorAll('details'))d.open=true;window.print();});
+})();
+</script>
+</body>
+</html>
