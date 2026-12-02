@@ -1,33 +1,18 @@
 //! Postgres implementation of
 //! [`crate::domain::authentication::IssuedKeyRepository`].
 //!
-//! Two responsibilities:
-//!
-//! - [`find`] hydrates the `IssuedKey` aggregate from a join of
-//!   `authentication_keys` with `rate_limit_intervals`. Value-object
-//!   parse errors collapse to `None` — if a row is malformed the
-//!   domain treats it as "unknown", which the use case maps to
-//!   `DenialReason::UnknownKey`.
-//!
-//! - [`consume_quota`] performs the atomic decrement in SQL, the same
-//!   `UPDATE … RETURNING` that landed in commit 0.3. 1.6 will replace
-//!   the free-standing helper in `src/rate_limit.rs` with this port
-//!   call; for now the helper and the adapter share the SQL verbatim
-//!   so behaviour is identical.
-//!
-//! Semantics: `daily >= usage` and `remaining >= usage` — the last
-//! slot is consumable. A request with `usage == remaining` succeeds
-//! and drops remaining to `0`; the next request returns 429. The
-//! `/v1/auth` envelope fields and status codes are unchanged; only
-//! the boundary of when 429 fires moves by one.
+//! Snapshot reads support admin views. Authorization uses a locked read,
+//! the domain decision, and a quota update in one primary-DB transaction.
+//! Lifecycle UPDATEs take the same row lock, ordering revocation and
+//! policy changes with authorization across independent service instances.
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::domain::authentication::{
-    AuthKey, ConsumeOutcome, DeviceId, DeviceReassignment, IssueKeyCommand, IssuedKey, IssuedKeyId,
-    IssuedKeyRepository, RateLimitAmount, RateLimitLedger, RateLimitUsage, RateLimitWindow,
-    RepositoryError, SubscriptionName,
+    AuthDecision, AuthKey, ConsumeOutcome, DenialReason, DeviceId, DeviceReassignment,
+    IssueKeyCommand, IssuedKey, IssuedKeyId, IssuedKeyRepository, RateLimitAmount, RateLimitLedger,
+    RateLimitUsage, RateLimitWindow, RepositoryError, SubscriptionName,
 };
 use crate::domain::errors::DomainError;
 
@@ -88,51 +73,87 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         usage: RateLimitUsage,
         now: DateTime<Utc>,
     ) -> Result<ConsumeOutcome, RepositoryError> {
-        let row: Option<(f64, DateTime<Utc>)> = sqlx::query_as(
+        let backend = |e: sqlx::Error| RepositoryError::Backend(e.to_string());
+        let mut tx = self.pool.begin().await.map_err(backend)?;
+        let row = sqlx::query_as::<_, IssuedKeyRow>(
             r#"
-            UPDATE authentication_keys ak
-            SET
-                rate_limit_remaining = CASE
-                    WHEN ak.rate_limit_updated_at IS NULL
-                      OR EXTRACT(EPOCH FROM ($1::timestamptz - ak.rate_limit_updated_at))
-                         >= COALESCE(
-                                (SELECT duration_seconds FROM rate_limit_intervals
-                                 WHERE id = ak.rate_limit_interval_id),
-                                86400)
-                    THEN ak.rate_limit_daily - $2::double precision
-                    ELSE ak.rate_limit_remaining - $2::double precision
-                END,
-                rate_limit_updated_at = $1::timestamptz
-            WHERE ak.key = $3
-              AND ak.device_id = $4
-              AND (
-                  ak.rate_limit_updated_at IS NULL
-                  OR EXTRACT(EPOCH FROM ($1::timestamptz - ak.rate_limit_updated_at))
-                     >= COALESCE(
-                            (SELECT duration_seconds FROM rate_limit_intervals
-                             WHERE id = ak.rate_limit_interval_id),
-                            86400)
-                  OR ak.rate_limit_remaining >= $2::double precision
-              )
-              AND ak.rate_limit_daily >= $2::double precision
-            RETURNING ak.rate_limit_remaining, ak.rate_limit_updated_at
+            SELECT ak.id, ak.key, ak.device_id, ak.subscription,
+                   ak.rate_limit_daily, ak.rate_limit_remaining,
+                   ak.rate_limit_updated_at, ak.expired_at, ak.deleted_at,
+                   ak.username, ak.email,
+                   COALESCE((SELECT duration_seconds FROM rate_limit_intervals
+                             WHERE id = ak.rate_limit_interval_id), 86400) AS window_seconds
+            FROM authentication_keys ak
+            WHERE ak.key = $1 AND ak.device_id = $2
+            FOR UPDATE OF ak
             "#,
         )
-        .bind(now)
-        .bind(usage.value())
         .bind(key.as_str())
         .bind(device.as_str())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| RepositoryError::Backend(e.to_string()))?;
+        .map_err(backend)?;
 
-        Ok(match row {
-            Some((remaining, updated_at)) => ConsumeOutcome::Allowed {
-                remaining: RateLimitAmount::literal(remaining),
+        let Some(row) = row else {
+            tx.commit().await.map_err(backend)?;
+            return Ok(ConsumeOutcome::Denied {
+                reason: DenialReason::UnknownKey,
+            });
+        };
+        let mut current = row.into_aggregate().map_err(domain_to_backend)?;
+
+        let protocol_floor: Option<i16> = sqlx::query_scalar(
+            "SELECT protocol_floor FROM auth_v3_license_state WHERE license_id = $1",
+        )
+        .bind(current.id.value())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(backend)?;
+        if protocol_floor.is_some_and(|floor| floor >= 3) {
+            tx.commit().await.map_err(backend)?;
+            return Ok(ConsumeOutcome::Denied {
+                reason: DenialReason::UnknownKey,
+            });
+        }
+
+        // Read the clock after acquiring the lock: time spent waiting for
+        // another writer must not let a now-expired key authorize. The
+        // supplied time may advance tests/callers, but never move DB time back.
+        let database_now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(backend)?;
+        let decision = current.authorize(usage, now.max(database_now));
+        match decision {
+            AuthDecision::Denied { reason } => {
+                tx.commit().await.map_err(backend)?;
+                Ok(ConsumeOutcome::Denied { reason })
+            }
+            AuthDecision::Allowed {
+                remaining,
                 updated_at,
-            },
-            None => ConsumeOutcome::RateLimitExceeded,
-        })
+            } => {
+                sqlx::query(
+                    "UPDATE authentication_keys
+                     SET rate_limit_remaining = $2, rate_limit_updated_at = $3
+                     WHERE id = $1",
+                )
+                .bind(current.id.value())
+                .bind(remaining.value())
+                .bind(updated_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(backend)?;
+                current.rate_limit.remaining = remaining;
+                current.rate_limit.last_updated_at = Some(updated_at);
+                tx.commit().await.map_err(backend)?;
+                Ok(ConsumeOutcome::Allowed {
+                    key: Box::new(current),
+                    remaining,
+                    updated_at,
+                })
+            }
+        }
     }
 
     async fn claim_unclaimed_key(
@@ -142,34 +163,44 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
     ) -> Result<Option<IssuedKey>, RepositoryError> {
         let backend = |e: sqlx::Error| RepositoryError::Backend(e.to_string());
 
-        // A pre-issued, admin-created key is waiting with `device_id = '-'`.
-        let rebinding: Option<(i32,)> = sqlx::query_as(
-            "SELECT id FROM authentication_keys
-             WHERE key = $1 AND device_id = '-'
-             LIMIT 1",
+        // Serialize binding with v3 activation as well as admin lifecycle
+        // writes. A legacy first-use request must never replace or reset
+        // an installation enrolled concurrently through the v3 path.
+        let mut tx = self.pool.begin().await.map_err(backend)?;
+        let unclaimed: Option<i32> = sqlx::query_scalar(
+            "SELECT id FROM authentication_keys WHERE key = $1 AND device_id = '-' FOR UPDATE",
         )
         .bind(key.as_str())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(backend)?;
-
-        if rebinding.is_some() {
-            sqlx::query(
-                "UPDATE authentication_keys
-                 SET device_id = $1, updated_at = NOW()
-                 WHERE key = $2 AND device_id = '-'",
+        if let Some(id) = unclaimed {
+            let protocol_floor: Option<i16> = sqlx::query_scalar(
+                "SELECT protocol_floor FROM auth_v3_license_state WHERE license_id = $1",
             )
-            .bind(device.as_str())
-            .bind(key.as_str())
-            .execute(&self.pool)
+            .bind(id)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(backend)?;
-
-            log::info!("Device bound to existing key: device={}", device.as_str());
-            return self.find(key, device).await;
+            if protocol_floor.is_some_and(|floor| floor >= 3) {
+                tx.commit().await.map_err(backend)?;
+                return Ok(None);
+            }
+            sqlx::query(
+                "UPDATE authentication_keys
+                 SET device_id = $2, updated_by = 'license-claim', updated_at = NOW()
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(device.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(backend)?;
         }
-
-        Ok(None)
+        tx.commit().await.map_err(backend)?;
+        // A losing same-device retry resolves the winner's binding.
+        // The use case always authorizes again before returning success.
+        self.find(key, device).await
     }
 
     async fn issue_key(&self, command: IssueKeyCommand) -> Result<IssuedKey, RepositoryError> {
@@ -203,12 +234,7 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         .await
         .map_err(backend)?;
 
-        log::info!(
-            "Key issued: id={}, device={}, issued_by={}",
-            id,
-            command.device.as_str(),
-            command.issued_by
-        );
+        log::info!("Key issued: id={}, issued_by={}", id, command.issued_by);
 
         self.find(&command.key, &command.device)
             .await
@@ -257,10 +283,8 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
                 let previous_device = DeviceId::parse(raw_prev).map_err(domain_to_backend)?;
                 let current_device = DeviceId::parse(raw_curr).map_err(domain_to_backend)?;
                 log::info!(
-                    "DeviceReassigned: id={}, previous={}, current={}, updated_by={}",
+                    "DeviceReassigned: id={}, updated_by={}",
                     id.value(),
-                    previous_device.as_str(),
-                    current_device.as_str(),
                     updated_by
                 );
                 Ok(Some(DeviceReassignment {
@@ -281,6 +305,12 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
     ) -> Result<Option<(AuthKey, DeviceId)>, RepositoryError> {
         let backend = |e: sqlx::Error| RepositoryError::Backend(e.to_string());
 
+        let mut tx = self.pool.begin().await.map_err(backend)?;
+        sqlx::query("SELECT set_config('koentji.security_operation', 'rate_limit_reset', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(backend)?;
+
         let row: Option<(String, String)> = sqlx::query_as(
             r#"UPDATE authentication_keys
                SET rate_limit_remaining = rate_limit_daily,
@@ -293,18 +323,18 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         .bind(id.value())
         .bind(now)
         .bind(updated_by)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(backend)?;
 
+        tx.commit().await.map_err(backend)?;
         match row {
             Some((raw_key, raw_device)) => {
                 let key = AuthKey::parse(raw_key).map_err(domain_to_backend)?;
                 let device = DeviceId::parse(raw_device).map_err(domain_to_backend)?;
                 log::info!(
-                    "RateLimitReset: id={}, device={}, updated_by={}",
+                    "RateLimitReset: id={}, updated_by={}",
                     id.value(),
-                    device.as_str(),
                     updated_by
                 );
                 Ok(Some((key, device)))
@@ -341,9 +371,8 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
                 let key = AuthKey::parse(raw_key).map_err(domain_to_backend)?;
                 let device = DeviceId::parse(raw_device).map_err(domain_to_backend)?;
                 log::info!(
-                    "KeyExpirationExtended: id={}, device={}, new_expiry={:?}, updated_by={}",
+                    "KeyExpirationExtended: id={}, new_expiry={:?}, updated_by={}",
                     id.value(),
-                    device.as_str(),
                     new_expiry,
                     updated_by
                 );
@@ -381,12 +410,7 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
             Some((raw_key, raw_device)) => {
                 let key = AuthKey::parse(raw_key).map_err(domain_to_backend)?;
                 let device = DeviceId::parse(raw_device).map_err(domain_to_backend)?;
-                log::info!(
-                    "KeyRevoked: id={}, device={}, revoked_by={}",
-                    id.value(),
-                    device.as_str(),
-                    revoked_by
-                );
+                log::info!("KeyRevoked: id={}, revoked_by={}", id.value(), revoked_by);
                 Ok(Some((key, device)))
             }
             None => Ok(None),
@@ -424,9 +448,8 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
                 let key = AuthKey::parse(raw_key).map_err(domain_to_backend)?;
                 let device = DeviceId::parse(raw_device).map_err(domain_to_backend)?;
                 log::info!(
-                    "KeyUnrevoked: id={}, device={}, unrevoked_by={}",
+                    "KeyUnrevoked: id={}, unrevoked_by={}",
                     id.value(),
-                    device.as_str(),
                     unrevoked_by
                 );
                 Ok(Some((key, device)))

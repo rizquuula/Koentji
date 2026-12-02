@@ -19,7 +19,7 @@ RUN rustup target add wasm32-unknown-unknown
 # configuration with apt-get so the package list lives in the image
 # instead of an opaque setup script.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl gnupg ca-certificates \
+    && apt-get install -y --no-install-recommends curl gnupg ca-certificates libssl-dev pkg-config \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
         | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \

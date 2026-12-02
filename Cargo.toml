@@ -16,6 +16,11 @@ name = "hash-admin-password"
 path = "src/bin/hash_admin_password.rs"
 required-features = ["ssr"]
 
+[[bin]]
+name = "auth-v3-trial-config"
+path = "src/bin/auth_v3_trial_config.rs"
+required-features = ["ssr"]
+
 [dependencies]
 leptos = { version = "0.8" }
 leptos_meta = { version = "0.8" }
@@ -53,6 +58,9 @@ password-hash = { version = "0.5", features = ["alloc"], optional = true }
 subtle = { version = "2", optional = true }
 uuid = { version = "1", features = ["v7"], optional = true }
 clickhouse = { version = "0.13", features = ["uuid", "chrono"], optional = true }
+josekit = { version = "=0.10.4", optional = true }
+sha2 = { version = "0.10", optional = true }
+hmac = { version = "0.12", optional = true }
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"
 http = "1"
@@ -83,6 +91,9 @@ ssr = [
     "dep:subtle",
     "dep:uuid",
     "dep:clickhouse",
+    "dep:josekit",
+    "dep:sha2",
+    "dep:hmac",
     "leptos/ssr",
     "leptos_meta/ssr",
     "leptos_router/ssr",

@@ -87,7 +87,9 @@ impl IssuedKeyRepository for FakeRepo {
         _usage: RateLimitUsage,
         _now: DateTime<Utc>,
     ) -> Result<ConsumeOutcome, RepositoryError> {
-        Ok(ConsumeOutcome::RateLimitExceeded)
+        Ok(ConsumeOutcome::Denied {
+            reason: koentji::domain::authentication::DenialReason::RateLimitExceeded,
+        })
     }
 
     async fn claim_unclaimed_key(

@@ -1,51 +1,29 @@
-//! `AuthenticateApiKey` — the `/v1/auth` use case.
+//! Authoritative `/v1/auth` authorization.
 //!
-//! Orchestrates the flow the inline handler in `src/main.rs` used to
-//! do procedurally:
-//!
-//! 1. Cache lookup → if hit, skip the DB read.
-//! 2. Miss → repository find. If still missing, try the unclaimed-key
-//!    device-binding branch (an admin-issued key whose `device_id` is
-//!    still the `'-'` sentinel).
-//! 3. `IssuedKey::authorize` — pure decision against the snapshot.
-//! 4. On `Allowed`, call `consume_quota` (atomic SQL) to handle
-//!    concurrent consumers.
-//! 5. On success, refresh the cache with the post-decrement snapshot
-//!    so the next call is a cache hit.
-//!
-//! The use case takes trait-object ports (`Arc<dyn …>`) so tests can
-//! swap in a stub and the HTTP layer can hand out a single concrete
-//! handler without threading generics through every type signature.
-//! The outward-facing [`AuthOutcome`] is consumed by
-//! `src/interface/http/auth_endpoint.rs` to render the same envelope
-//! the legacy handler produced.
+//! Every decision comes from the primary database transaction, including
+//! denials and the success envelope. Process-local caches cannot authorize,
+//! deny, or overwrite current policy. An unknown pair may claim an
+//! admin-issued unclaimed key; authorization is repeated after binding.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 
 use crate::domain::authentication::{
-    AuthCachePort, AuthDecision, AuthKey, ConsumeOutcome, DenialReason, DeviceId, IssuedKey,
-    IssuedKeyRepository, RateLimitAmount, RateLimitUsage,
+    AuthCachePort, AuthKey, ConsumeOutcome, DenialReason, DeviceId, IssuedKey, IssuedKeyRepository,
+    RateLimitAmount, RateLimitUsage,
 };
 
-/// The terminal outcome the HTTP adapter translates to a status +
-/// envelope.
+/// The terminal outcome translated into the legacy HTTP envelope.
 #[derive(Debug, Clone)]
 pub enum AuthOutcome {
-    /// Quota consumed. The returned `IssuedKey` reflects the
-    /// post-decrement state so the envelope can echo the identity
-    /// fields (`username`, `email`, `subscription`, `valid_until`).
     Success {
         key: IssuedKey,
         remaining: RateLimitAmount,
     },
-    /// A typed denial. The status code and bilingual text are chosen
-    /// at the HTTP edge via `interface::http::i18n`.
-    Denied { reason: DenialReason },
-    /// A backend failure (SQLx error, pool timeout). The adapter
-    /// returns a generic 500 — we do not leak the diagnostic to the
-    /// client.
+    Denied {
+        reason: DenialReason,
+    },
     BackendError,
 }
 
@@ -66,86 +44,44 @@ impl AuthenticateApiKey {
         usage: RateLimitUsage,
         now: DateTime<Utc>,
     ) -> AuthOutcome {
-        let snapshot = match self.resolve_snapshot(&key, &device).await {
-            ResolveOutcome::Snapshot(s) => s,
-            ResolveOutcome::Unknown => {
-                return AuthOutcome::Denied {
-                    reason: DenialReason::UnknownKey,
+        let mut outcome = self.repo.consume_quota(&key, &device, usage, now).await;
+        if matches!(
+            outcome,
+            Ok(ConsumeOutcome::Denied {
+                reason: DenialReason::UnknownKey
+            })
+        ) {
+            match self.repo.claim_unclaimed_key(&key, &device).await {
+                Ok(Some(_)) => {
+                    // Binding is not authorization: revocation, expiry or
+                    // reassignment may have committed since the claim.
+                    outcome = self.repo.consume_quota(&key, &device, usage, now).await;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(error = %error, "claim_unclaimed_key failed");
+                    return AuthOutcome::BackendError;
                 }
             }
-            ResolveOutcome::Backend => return AuthOutcome::BackendError,
-        };
-
-        let decision = snapshot.authorize(usage, now);
-        match decision {
-            AuthDecision::Denied { reason } => AuthOutcome::Denied { reason },
-            AuthDecision::Allowed { .. } => self.consume(snapshot, &key, &device, usage, now).await,
-        }
-    }
-
-    async fn resolve_snapshot(&self, key: &AuthKey, device: &DeviceId) -> ResolveOutcome {
-        if let Some(cached) = self.cache.get(key, device).await {
-            return ResolveOutcome::Snapshot(cached);
         }
 
-        match self.repo.find(key, device).await {
-            Err(e) => {
-                tracing::error!(device = device.as_str(), error = %e, "issued_key.find failed");
-                ResolveOutcome::Backend
-            }
-            Ok(Some(snapshot)) => {
-                self.cache.put(snapshot.clone()).await;
-                ResolveOutcome::Snapshot(snapshot)
-            }
-            Ok(None) => match self.repo.claim_unclaimed_key(key, device).await {
-                Err(e) => {
-                    tracing::error!(device = device.as_str(), error = %e, "claim_unclaimed_key failed");
-                    ResolveOutcome::Backend
-                }
-                Ok(Some(snapshot)) => {
-                    self.cache.put(snapshot.clone()).await;
-                    ResolveOutcome::Snapshot(snapshot)
-                }
-                Ok(None) => ResolveOutcome::Unknown,
-            },
-        }
-    }
-
-    async fn consume(
-        &self,
-        snapshot: IssuedKey,
-        key: &AuthKey,
-        device: &DeviceId,
-        usage: RateLimitUsage,
-        now: DateTime<Utc>,
-    ) -> AuthOutcome {
-        match self.repo.consume_quota(key, device, usage, now).await {
-            Err(e) => {
-                tracing::error!(device = device.as_str(), error = %e, "consume_quota failed");
-                AuthOutcome::BackendError
-            }
-            Ok(ConsumeOutcome::RateLimitExceeded) => AuthOutcome::Denied {
-                reason: DenialReason::RateLimitExceeded,
-            },
-            Ok(ConsumeOutcome::Allowed {
-                remaining,
-                updated_at,
-            }) => {
-                let mut updated = snapshot;
-                updated.rate_limit.remaining = remaining;
-                updated.rate_limit.last_updated_at = Some(updated_at);
-                self.cache.put(updated.clone()).await;
+        match outcome {
+            Ok(ConsumeOutcome::Allowed { key, remaining, .. }) => {
+                // Do not repopulate a snapshot after a concurrent admin
+                // invalidation. The response carries the locked DB state.
                 AuthOutcome::Success {
-                    key: updated,
+                    key: *key,
                     remaining,
                 }
             }
+            Ok(ConsumeOutcome::Denied { reason }) => {
+                self.cache.invalidate(&key, &device).await;
+                AuthOutcome::Denied { reason }
+            }
+            Err(error) => {
+                tracing::error!(error = %error, "consume_quota failed");
+                AuthOutcome::BackendError
+            }
         }
     }
-}
-
-enum ResolveOutcome {
-    Snapshot(IssuedKey),
-    Unknown,
-    Backend,
 }

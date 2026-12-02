@@ -5,7 +5,7 @@ use utoipa::OpenApi;
 
 #[cfg(feature = "ssr")]
 use koentji::interface::http::auth_endpoint::{
-    auth_endpoint, AuthError, AuthRequest, AuthResponse, AuthResponseData,
+    auth_endpoint, auth_endpoint_v2, AuthError, AuthRequest, AuthResponse, AuthResponseData,
 };
 #[cfg(feature = "ssr")]
 use koentji::interface::http::health::{healthz, readyz, version};
@@ -18,7 +18,10 @@ use koentji::interface::http::health::{healthz, readyz, version};
         version = "1.0.0",
         description = "Public API for authenticating Koentji API keys"
     ),
-    paths(koentji::interface::http::auth_endpoint::auth_endpoint,),
+    paths(
+        koentji::interface::http::auth_endpoint::auth_endpoint,
+        koentji::interface::http::auth_endpoint::auth_endpoint_v2,
+    ),
     components(schemas(AuthRequest, AuthResponse, AuthResponseData, AuthError,))
 )]
 struct ApiDoc;
@@ -245,6 +248,10 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or(30);
     let shutdown_pool = pool.clone();
 
+    let auth_v3 =
+        koentji::infrastructure::crypto::local_provider::from_environment(&pool, cookie_secure)
+            .await?;
+
     let server = HttpServer::new(move || {
         let routes = generate_route_list(App);
         let leptos_options = &conf.leptos_options;
@@ -275,6 +282,11 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(login_ledger))
             .app_data(web::Data::new(ch_client))
             .service(auth_endpoint)
+            .service(auth_endpoint_v2)
+            .configure(koentji::auth_v3::configure)
+            .configure(|cfg| {
+                if let Some(service) = &auth_v3 { cfg.app_data(web::Data::new(service.clone())); }
+            })
             .service(healthz)
             .service(readyz)
             .service(version)

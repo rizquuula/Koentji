@@ -16,8 +16,6 @@
 //! wall clock so tests can pin the window's edges with a fake clock.
 //! The login path passes `Utc::now()`.
 
-#![cfg(feature = "ssr")]
-
 use chrono::{DateTime, Duration, Utc};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;

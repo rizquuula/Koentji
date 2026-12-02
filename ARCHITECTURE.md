@@ -105,84 +105,40 @@ Every one of these was a real finding in the pre-refactor audit (see `.claude-re
 
 ---
 
-## 4 · Hot path — `POST /v1/auth`
+## 4 · Legacy authentication — `POST /v1/auth` and `POST /v2/auth`
 
-```
-     ┌───────────────────────────┐
-     │ Client                    │
-     └──────────────┬────────────┘
-                    │ JSON: { auth_key, auth_device, rate_limit_usage }
-                    ▼
-┌──────────────────────────────────────────────────────────────┐
-│ interface/http/auth_endpoint.rs    (thin Actix adapter)      │
-│  • Parse AuthKey, DeviceId                                   │
-│  • Coerce rate_limit_usage (f64; NaN/∞/≤0 → 1.0)            │
-│  • Invoke AuthenticateApiKey                                 │
-│  • Emit AuthEvent to AuthEventSink (every path)             │
-└──────────────┬───────────────────────────────────────────────┘
-               │
-               ▼
-┌──────────────────────────────────────────────────────────────┐
-│ application/authenticate_api_key.rs                          │
-│                                                              │
-│  1. cache.get(key, device) ────────► HIT: skip to step 3     │
-│  2. repo.find(key, device) ───► miss                         │
-│           │                     ──► repo.claim_unclaimed_key()│
-│           │                          (rebinds a pre-issued   │
-│           │                           device_id='-' row only;│
-│           │                           never creates a key)   │
-│           ▼                                                  │
-│  3. IssuedKey.authorize(usage, now) ─► AuthDecision          │
-│                                        │ Allowed(snapshot)   │
-│                                        │ Denied(reason)      │
-│                                        ▼                     │
-│  4. On Allowed: repo.consume_quota()  (atomic UPDATE …       │
-│                                        RETURNING — see §5)   │
-│     On Denied:  stop                                         │
-│  5. cache.put(key, device, snapshot)                         │
-└──────────────┬───────────────────────────────────────────────┘
-               │
-               ▼
-┌──────────────────────────────────────────────────────────────┐
-│ interface/http/i18n.rs                                       │
-│  On Allowed: success envelope, rate_limit_remaining as       │
-│   integer (ceil shim from the stored f64)                    │
-│  On Denied: DenialEnvelope::from_reason(reason)              │
-│   → byte-identical { error: { en, id }, message }            │
-│  status_code(reason) → 401 | 429                             │
-└──────────────────────────────────────────────────────────────┘
+Both routes use the same adapter and preserve the legacy success envelope and bilingual denial messages. The v2 alias exposes the behavior previously merged into v1.
+
+```text
+HTTP adapter: parse input and normalize usage
+  -> AuthenticateApiKey
+  -> repository transaction: lock current authentication_keys row
+       -> reject an enrolled v3-only license unit
+       -> read current database time after acquiring the lock
+       -> IssuedKey::authorize: revocation, expiry, then quota
+       -> update quota and commit, or return a typed denial
+  -> frozen success/denial envelope + best-effort numeric analytics
 ```
 
-`IssuedKey::authorize` is pure — no DB, no clock singleton (the caller passes `now`), no async. That's where the denial-priority rules live: revoked beats expired beats rate-limit, free-trial-expired beats rate-limit, rate-limit beats allowed. It has 36 unit tests covering clock boundaries and ledger arithmetic.
+An unknown pair may bind an admin-issued unclaimed row (`device_id='-'`). Binding serializes against v3 enrollment and admin writes; the application then repeats authoritative authorization. It never creates a license. Concurrent same-device claims resolve the same binding.
 
-**Float usage in, integer remaining out.** `rate_limit_usage` is accepted as `f64`, so callers may consume fractional units — e.g. cost-weighted billing where one call costs 0.5 units. NaN, infinite, or non-positive input collapses to `1.0`. The widening from the original `i32` request field is backward-compatible: JSON `1` deserialises straight into `1.0`. Rate-limit amounts are stored as `DOUBLE PRECISION` in Postgres (migration 006), so the ledger keeps the exact fractional remainder; the response casts it to `i64` via `ceil()` so the integer envelope stays byte-identical for existing consumers.
+`IssuedKey::authorize` remains a pure function. The repository calls it using the locked database state and the later of supplied request time and current database time. Waiting behind a writer cannot extend a credential's expiry. Success responses contain the current entitlement and expiry from that transaction.
 
-**Analytics emit.** On every path (allow / deny / backend error), the adapter emits an `AuthEvent` to `Arc<dyn AuthEventSink>` (fire-and-forget). The emit never blocks the caller; if the sink buffer is full the event is silently dropped. The event carries the true `f64` usage and remaining, even though the wire envelope ceils the remaining away. (This emit previously lived on a separate `/v2/auth` endpoint, since merged into `/v1/auth`.)
+**Cache boundary.** Authentication does not read or repopulate Moka snapshots. Stale cached approvals and denials therefore cannot override committed policy on another pod. Existing lifecycle invalidations remain for advisory consumers; cross-process eviction is not a correctness requirement.
 
----
+**Fractional quota.** `rate_limit_usage` accepts `f64`; non-finite/non-positive input normalizes to `1.0`. The stored remaining amount stays fractional, while the response uses the existing integer ceiling. The final slot is consumable, and elapsed windows refill using the current interval policy.
 
-## 5 · Atomic rate-limit consume (the race we closed)
+**Analytics.** `AuthEvent` contains numeric row identity, usage, remaining, outcome, and latency. ClickHouse derives non-secret labels (`key:<id>` and `device:<id>`); denials without a resolved identity use `unknown`. Request credentials and device strings are absent from the event type. Existing ClickHouse rows and legacy response credentials are not deleted or rewritten.
 
-The old handler read the row, subtracted, and scheduled a fire-and-forget write. Under concurrent requests the ledger leaked: two simultaneous reads both saw the same `remaining`, both decided "allowed," both wrote back the same new value. A client could over-run its quota by `concurrency − 1`.
+## 5 · Authorization and quota ordering
 
-The fix is one SQL statement that atomically computes reset-vs-decrement and locks the row for the duration:
+The primary database transaction locks the matching license row before checking policy and updating quota. Lifecycle UPDATEs acquire the same lock, so authorization serialized after a committed revoke or expiry change cannot approve using old state. The same transaction checks the per-license v3 protocol floor. It returns typed unknown/revoked/expired/quota denials instead of interpreting every failed update as 429.
 
-```sql
-UPDATE authentication_keys
-SET remaining = CASE
-      WHEN window_elapsed THEN daily - $usage
-      ELSE remaining - $usage
-    END,
-    updated_at = $now
-WHERE key = $k AND device_id = $d
-  AND (window_elapsed OR remaining >= $usage)
-  AND daily >= $usage
-RETURNING remaining, updated_at
-```
+The original `consume_rate_limit` helper delegates to this repository path and retains its older two-outcome interface for compatibility. It cannot bypass revocation, expiry, or the v3 protocol floor.
 
-If the `RETURNING` comes back empty, it's a 429 — no retry, no race. `N+1` concurrent `spawn`s at a key with `daily=N` produce exactly `N` Allowed outcomes and one refusal. See `tests/postgres_issued_key_repository.rs` for the concurrency probe.
+`tests/auth_revocation_consistency.rs` exercises the HTTP handler with three independent pools and caches, policy restoration, stale snapshot reinsertion, reassignment, and a verified database lock wait. `tests/postgres_issued_key_repository.rs` covers concurrent consumers and first-use binding.
 
-**Predicate semantic.** A request with `usage == remaining` is Allowed and drops remaining to exactly `0`; the next request is refused. `daily` is fully consumable per window. (Prior revisions kept a `>` predicate — the "legacy off-by-one" — which left the last slot unreachable. That was corrected so admin-UI `remaining/daily` matches operator intuition; the `/v1/auth` envelope fields and status codes are unchanged.)
+Migrations acquire a transaction-scoped advisory lock before inspecting or changing the schema. Schema changes and migration-ledger records commit together, allowing concurrent replica startup without duplicate application or partial migration batches.
 
 ---
 
@@ -211,11 +167,12 @@ If the `RETURNING` comes back empty, it's a 429 — no retry, no race. `N+1` con
 
 **Invariants.**
 
-- **Every state-mutating verb that succeeds evicts the auth cache.** Otherwise a revoked key keeps working until its TTL expires.
-- **`ReassignDevice` evicts two entries:** `(key, prev_device)` *and* `(key, new_device)`. The previous-device entry could still be serving authenticated traffic from another worker.
+- **Successful lifecycle verbs evict advisory cache entries.** Authentication always validates current primary-database state, so a missed or racing eviction cannot preserve authorization.
+- **`ReassignDevice` evicts two entries:** `(key, prev_device)` and `(key, new_device)`. The database binding determines whether either device may authenticate.
 - **`RevokeKey` is idempotent.** A second revoke preserves the original timestamp via `COALESCE(deleted_at, NOW())`.
 - **Unknown ids don't touch the cache.** Verbs short-circuit so nobody pays for a useless invalidation.
-- **Audit writes are fire-and-forget.** A failed `audit_log` insert logs `warn!` but never bubbles back — audit must not fail the witnessed operation. The domain event is still emitted to `log!` for structured-log correlation.
+- **Security history is atomic.** The allowlisted `security_audit_log` trigger records key lifecycle changes in the same transaction. A failed security audit insert rolls back the mutation. Explicit quota resets use a transaction-local operation marker; ordinary consumes do not generate lifecycle events.
+- **Dashboard history and analytics remain best effort.** `AuditEventPort` writes optional `audit_log` history after the operation, and ClickHouse receives non-blocking analytics. Neither replaces transactional security history. Actor metadata records its source and database role; the existing global admin model does not establish individual MFA identity.
 
 ---
 
@@ -445,3 +402,10 @@ Three layers, each with a job the others can't do.
 - **Adding a new admin verb?** Follow §6 — port method in `domain/`, impl in `infrastructure/postgres/`, use case in `application/`, thin Leptos server fn in `src/server/`.
 - **Adding a new UI primitive or token?** §9. Don't sprinkle raw Tailwind colours in feature code.
 - **Debugging a rate-limit race or quota leak?** §5.
+
+
+## Auth v3 server trial
+
+The additive v3 server, request contracts, experimental-provider limitations, and API test instructions are described in [Auth v3 server](docs/auth-v3-server.md). The strict cryptographic profile and bidirectional interoperability fixture instructions are in [Auth v3 cryptography](docs/auth-v3-crypto-profile.md).
+
+Only an explicit v3 enrollment raises the selected license unit's protocol floor. Existing non-enrolled units continue to use v1/v2. No addon or customer migration occurs as a side effect of adding these server routes. Runtime v3 configuration is opt-in and must fail closed when unavailable.

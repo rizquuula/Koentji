@@ -93,6 +93,14 @@ pub async fn reset(pool: &PgPool) {
         .execute(pool)
         .await
         .expect("truncate authentication_keys");
+    sqlx::query("TRUNCATE auth_v3_challenges, auth_v3_limits, auth_v3_manifest_epoch")
+        .execute(pool)
+        .await
+        .expect("truncate v3 challenge and limiter state");
+    sqlx::query("TRUNCATE security_audit_log RESTART IDENTITY")
+        .execute(pool)
+        .await
+        .expect("truncate security_audit_log");
     sqlx::query("TRUNCATE audit_log RESTART IDENTITY")
         .execute(pool)
         .await

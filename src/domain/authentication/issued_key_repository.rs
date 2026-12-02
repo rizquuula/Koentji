@@ -15,21 +15,16 @@
 //!   `(AuthKey, DeviceId)`; returns `None` when nothing exists so the
 //!   use case can route into the unclaimed-key branch or return
 //!   `DenialReason::UnknownKey`.
-//! - [`IssuedKeyRepository::consume_quota`] — atomic decrement + window
-//!   reset in a single SQL round-trip. Callers must have already
-//!   short-circuited revoked / expired / unknown in the domain layer
-//!   using `IssuedKey::authorize`; this call is only for the allowed
-//!   branch where the race with other writers needs to be serialised
-//!   by Postgres.
-//!
-//! Writes that admin commands need (issue, revoke, reassign, reset
-//! rate-limit, extend expiry) arrive in Phase 2 as additional methods.
+//! - [`IssuedKeyRepository::consume_quota`] — authoritative authorization
+//!   and quota consumption in one transaction. The store must lock and
+//!   validate current revocation, expiry, binding, and quota state before
+//!   returning a success. Cached snapshots cannot make this decision.
 
 use chrono::{DateTime, Utc};
 
+use super::auth_decision::DenialReason;
 use super::auth_key::AuthKey;
 use super::device_id::DeviceId;
-#[cfg(feature = "ssr")]
 use super::issued_key::IssuedKey;
 use super::rate_limit::RateLimitAmount;
 #[cfg(feature = "ssr")]
@@ -53,22 +48,19 @@ pub struct IssueKeyCommand {
     pub issued_by: String,
 }
 
-/// Outcome of an atomic quota consume. Mirrors the shape of
-/// [`super::auth_decision::AuthDecision`] but only covers the
-/// rate-limit axis — the use case composes this with the pure
-/// revoked/expired checks already performed upstream.
+/// Authoritative result of a locked authorization and quota consume.
+/// The returned aggregate is read and updated within the same transaction;
+/// callers must not combine it with an earlier cached snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConsumeOutcome {
-    /// The row was updated under a row lock. `remaining` is the
-    /// post-decrement value the caller may echo back to clients /
-    /// cache.
     Allowed {
+        key: Box<IssuedKey>,
         remaining: RateLimitAmount,
         updated_at: DateTime<Utc>,
     },
-    /// The predicate did not match: the window is still open and
-    /// `remaining < usage`, or `daily < usage`. No row was written.
-    RateLimitExceeded,
+    Denied {
+        reason: DenialReason,
+    },
 }
 
 /// Repository errors the domain cares about. We do not leak SQLx

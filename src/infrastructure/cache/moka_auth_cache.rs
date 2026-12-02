@@ -2,9 +2,8 @@
 //!
 //! Stores an `IssuedKey` aggregate keyed by `(AuthKey, DeviceId)`.
 //! TTL is set at construction (matches the `AUTH_CACHE_TTL_SECONDS`
-//! env var in `main.rs`). The legacy `AuthCache` in `src/cache.rs`
-//! still exists for the current `/v1/auth` handler; 1.6 swaps the
-//! handler over to this adapter and deletes the legacy type.
+//! env var in `main.rs`). Authentication decisions and response metadata
+//! always come from the primary database; this cache is advisory only.
 
 use std::time::Duration;
 

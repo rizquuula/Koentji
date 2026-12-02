@@ -1,8 +1,8 @@
 # Koentji
 
-API key management dashboard and authentication service. Issues, manages, and revokes API keys with subscription tiers and configurable rate limits. External applications authenticate their users against a single public endpoint: `POST /v1/auth`.
+API key management dashboard and authentication service. Issues, manages, and revokes API keys with subscription tiers and configurable rate limits. External applications authenticate their users through the compatible legacy endpoints `POST /v1/auth` and `POST /v2/auth`, with an opt-in v3 server protocol for isolated trials.
 
-One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the public `/v1/auth` API from the same Actix-Web process.
+One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the public authentication APIs from the same Actix-Web process.
 
 ## Stack
 
@@ -10,7 +10,7 @@ One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the
 - **Frontend**: [Leptos](https://leptos.dev) (SSR + WASM) · TailwindCSS
 - **Database**: PostgreSQL (migrations embedded via `build.rs`)
 - **Analytics store**: ClickHouse (migrations embedded via `build.rs`)
-- **Auth cache**: Moka in-memory LRU behind a domain port
+- **Auth snapshots**: advisory Moka cache; authorization always checks current PostgreSQL state
 
 ## Quick start
 
@@ -34,7 +34,7 @@ Open <http://localhost:3000>.
 
 ## Public API
 
-### `POST /v1/auth`
+### `POST /v1/auth` and `POST /v2/auth`
 
 ```json
 {
@@ -51,6 +51,14 @@ Open <http://localhost:3000>.
 | 200    | Key valid; envelope reports subscription + remaining quota |
 | 401    | Key unknown, revoked, expired, or free trial ended        |
 | 429    | Rate limit exceeded                                      |
+
+`/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Existing non-enrolled licenses retain both legacy paths. Explicit v3 enrollment locks only that license unit to v3.
+
+### Auth v3 server trial
+
+See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 is opt-in, uses shared PostgreSQL challenge/retry/enrollment state, and issues signed and encrypted responses. V3 validation heartbeats do not consume business quota. Addon migration and production rollout are separate steps after server verification. See [validation results and release limits](docs/auth-v3-validation.md).
+
+New analytics events contain numeric identities and generated labels rather than raw credentials. Legacy success responses and existing database/history rows retain their compatibility requirements.
 
 Interactive OpenAPI docs at <http://localhost:3000/docs/> when the server is running.
 

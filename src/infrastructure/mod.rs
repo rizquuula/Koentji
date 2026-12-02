@@ -6,10 +6,11 @@
 //! [`crate::domain::authentication::IssuedKeyRepository`]. 1.5 will
 //! add the cache adapter; later phases add argon2 + telemetry.
 
-#![cfg(feature = "ssr")]
-
 pub mod cache;
 pub mod clickhouse;
 pub mod hashing;
 pub mod postgres;
 pub mod telemetry;
+
+#[cfg(feature = "ssr")]
+pub mod crypto;

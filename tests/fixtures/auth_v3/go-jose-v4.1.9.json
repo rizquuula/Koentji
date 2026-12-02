@@ -1,0 +1,37 @@
+{
+  "test_only": true,
+  "signing_private": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "bmoB7Nm0wju9Jqfhr8kinqLg1WPnfxZTrJ6uByzGFpU",
+    "y": "fKx1fsA1lWXBUimPGXbR4NppxTd1qt1L63pg-cu363E",
+    "d": "agZiwgSDS3XQdZZPXsHWQZPWVn6yiVWTO-FGkMi4Y9E"
+  },
+  "signing_public": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "bmoB7Nm0wju9Jqfhr8kinqLg1WPnfxZTrJ6uByzGFpU",
+    "y": "fKx1fsA1lWXBUimPGXbR4NppxTd1qt1L63pg-cu363E"
+  },
+  "encryption_private": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "n6F83lYblsfMg59iqElMPjDbCECWHYCOU6jVWRWTjhQ",
+    "y": "63FprMMpIWtd3DqII6DYLWnw-c14UNEHyLWn9WkUJc8",
+    "d": "UuvrDwUSXsFbA1RGrruGd2iU9m0fjQcC-FZnU2UlErw"
+  },
+  "encryption_public": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "n6F83lYblsfMg59iqElMPjDbCECWHYCOU6jVWRWTjhQ",
+    "y": "63FprMMpIWtd3DqII6DYLWnw-c14UNEHyLWn9WkUJc8"
+  },
+  "signing_thumbprint": "URly-ykAg7gvQHdZqx0sBPIEI3tcje9cKB9u0SjgWKs",
+  "payload": {
+    "v": 3,
+    "operation": "interop",
+    "producer": "go-jose-v4.1.9"
+  },
+  "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6InRlc3Qtc2lnbiIsInR5cCI6ImtvZW50amktdjMtdGVzdCtqd3MifQ.eyJ2IjozLCJvcGVyYXRpb24iOiJpbnRlcm9wIiwicHJvZHVjZXIiOiJnby1qb3NlLXY0LjEuOSJ9.ZgyBBkNCqbjuwObQR-zMMw1G_AroiFDnbbppHCUUFkAj-3NJaDhg9VnkEWbmYo5vHEyuqF8q4qfctczUDWAR8A",
+  "jwe": "eyJhbGciOiJFQ0RILUVTK0EyNTZLVyIsImN0eSI6IkpXVCIsImVuYyI6IkEyNTZHQ00iLCJlcGsiOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJPdVlzajl1SWZFT1pnVEhvT25LWEJBYkcxQTBNRlI4M2ZSNXg3OF9Mc3U0IiwieSI6IjdKdnI0emxuWnpGVVhMSl8xZHJicFpwZVNfQWZUeVhFcXJPa3dmMG1ldmcifSwia2lkIjoidGVzdC1lbmMiLCJ0eXAiOiJrb2VudGppLXYzLXRlc3QrandlIn0.moJP5Vb2f2VIpMTfRHXCVcRl6bgUa2QEzY3jNdPMgYiH1qOYmNQ_pA.i79bgsyLap1ECsMz.Ono8z01ji-DSmwBYx4uiv4hnlcA_41eEncVhs4D8zxMY22h8RwADneQnjzvz6z2zLtBvHorxrbX789UE0Pw2HdTN57oecZxzB3YBhn3L_j7FvW0TZybBF-9VkeJjtIUIIU1HB7bi2JHsiBfpcbJbB2ZpMBZDGMexFQJcMpvLWkNqZKTlJs81qJRu500zQrDcUl88LlgTPR2u1skoqXp1QJamzXYFIAKNK3487SbhHgtTKaltTMS45O-jWmjssF5b_QeXJnIA3bcrLy8iO36TSe6S_3w1bPz14S_FqXSt-lIpR-5ujyAJudvElVJwCyRc3KNqI_cK.5Pd_sL5K70rHxl3LqwpsFw"
+}

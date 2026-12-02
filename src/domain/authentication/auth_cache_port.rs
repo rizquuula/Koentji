@@ -1,11 +1,9 @@
 //! The domain port for the auth lookup cache.
 //!
-//! The hot path on `/v1/auth` is a read — most requests hit the same
-//! `(AuthKey, DeviceId)` within the TTL window. The cache keeps the
-//! aggregate and its joined interval so we skip the DB lookup. The
-//! port exists so the domain (and the use case once 1.6 lands) can
-//! talk about "cache the decision", "invalidate on reassignment",
-//! etc. without knowing Moka exists.
+//! Snapshots may support non-authoritative views. `/v1/auth` never reads
+//! or repopulates this cache: both success and denial require current
+//! database state. Lifecycle invalidations remain useful for existing
+//! consumers, but correctness does not depend on cross-process eviction.
 //!
 //! Semantics:
 //!

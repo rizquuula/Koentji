@@ -25,8 +25,6 @@ mod tests {
         AuthEvent {
             occurred_at: Utc::now(),
             auth_key_id: 1,
-            auth_key: "klab_test".to_string(),
-            device_id: "dev-1".to_string(),
             usage: 1.0,
             remaining_after: 9.0,
             decision: AuthEventDecision::Allowed,

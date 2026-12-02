@@ -73,13 +73,23 @@ fn redact_password(url: &str) -> String {
 include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
 pub async fn run_migrations(pool: &PgPool) {
+    // Every replica may boot at once. Serialize schema changes and their
+    // ledger records, and roll back the complete batch on a failed migration.
+    let mut tx = pool
+        .begin()
+        .await
+        .expect("Failed to begin migration transaction");
+    sqlx::query("SELECT pg_advisory_xact_lock(5089138071630705251)")
+        .execute(&mut *tx)
+        .await
+        .expect("Failed to acquire migration lock");
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             filename    VARCHAR(255) PRIMARY KEY,
             applied_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )",
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .expect("Failed to create schema_migrations table");
 
@@ -95,7 +105,7 @@ pub async fn run_migrations(pool: &PgPool) {
             "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE filename = $1)",
         )
         .bind(*filename)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await
         .expect("Failed to query schema_migrations");
 
@@ -113,13 +123,13 @@ pub async fn run_migrations(pool: &PgPool) {
             idx + 1
         );
         sqlx::raw_sql(sql)
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .unwrap_or_else(|e| panic!("Failed to run migration {}: {}", filename, e));
 
         sqlx::query("INSERT INTO schema_migrations (filename) VALUES ($1)")
             .bind(*filename)
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .unwrap_or_else(|e| panic!("Failed to record migration {}: {}", filename, e));
 
@@ -129,6 +139,8 @@ pub async fn run_migrations(pool: &PgPool) {
         );
         applied += 1;
     }
+
+    tx.commit().await.expect("Failed to commit migrations");
 
     log::info!(
         "Postgres migrations done: {applied} newly applied, {skipped} already present ({total} total)"

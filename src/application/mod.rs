@@ -7,8 +7,6 @@
 //! Phase 1.6 seeds the `authenticate_api_key` use case. Phases 2 and
 //! 4 will add admin-side commands alongside it.
 
-#![cfg(feature = "ssr")]
-
 pub mod authenticate_api_key;
 pub mod extend_expiration;
 pub mod issue_key;

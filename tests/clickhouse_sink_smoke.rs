@@ -11,12 +11,10 @@ mod tests {
     use koentji::domain::authentication::auth_event_sink::AuthEventSink;
     use koentji::infrastructure::clickhouse::auth_event_sink::ClickHouseAuthEventSink;
 
-    fn make_event(auth_key: &str) -> AuthEvent {
+    fn make_event(auth_key_id: i64) -> AuthEvent {
         AuthEvent {
             occurred_at: Utc::now(),
-            auth_key_id: 99,
-            auth_key: auth_key.to_string(),
-            device_id: "smoke-dev".to_string(),
+            auth_key_id,
             usage: 1.0,
             remaining_after: 9.0,
             decision: AuthEventDecision::Allowed,
@@ -39,19 +37,21 @@ mod tests {
         let client = clickhouse::Client::default().with_url(&url);
         let sink = ClickHouseAuthEventSink::spawn(client.clone());
 
-        // Unique key per run so counts don't collide across reruns.
-        let test_key = format!("smoke-{}", uuid::Uuid::now_v7());
+        // Synthetic opaque ID per run; no fixture credential enters the sink.
+        let test_id = Utc::now().timestamp_micros();
 
         for _ in 0..10 {
-            sink.record(make_event(&test_key));
+            sink.record(make_event(test_id));
         }
 
         // Wait for the batch (1-second timeout) to flush.
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
 
         let count: u64 = client
-            .query("SELECT count() FROM auth_events WHERE auth_key = ?")
-            .bind(&test_key)
+            .query("SELECT count() FROM auth_events WHERE auth_key_id = ? AND auth_key = ? AND device_id = ?")
+            .bind(test_id)
+            .bind(format!("key:{test_id}"))
+            .bind(format!("device:{test_id}"))
             .fetch_one()
             .await
             .expect("count query failed");

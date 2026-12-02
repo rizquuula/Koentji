@@ -8,8 +8,6 @@
 //! wrong-user request takes indistinguishable time from a
 //! wrong-password request against the correct user.
 
-#![cfg(feature = "ssr")]
-
 use subtle::ConstantTimeEq;
 
 /// Byte-wise equality that does NOT short-circuit on the first

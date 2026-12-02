@@ -90,6 +90,38 @@ pub async fn auth_endpoint(
     handler: web::Data<Arc<AuthenticateApiKey>>,
     sink: web::Data<dyn AuthEventSink>,
 ) -> HttpResponse {
+    run_auth_request(req, body, handler, sink).await
+}
+
+/// Compatibility alias for clients that still use the v2 route.
+#[utoipa::path(
+    post,
+    path = "/v2/auth",
+    tag = "Authentication",
+    request_body = AuthRequest,
+    responses(
+        (status = 200, description = "Authentication successful", body = AuthResponse),
+        (status = 401, description = "Invalid, revoked, or expired key", body = AuthError),
+        (status = 429, description = "Rate limit exceeded", body = AuthError),
+        (status = 500, description = "Internal server error", body = AuthError),
+    )
+)]
+#[actix_web::post("/v2/auth")]
+pub async fn auth_endpoint_v2(
+    req: HttpRequest,
+    body: web::Json<AuthRequest>,
+    handler: web::Data<Arc<AuthenticateApiKey>>,
+    sink: web::Data<dyn AuthEventSink>,
+) -> HttpResponse {
+    run_auth_request(req, body, handler, sink).await
+}
+
+async fn run_auth_request(
+    req: HttpRequest,
+    body: web::Json<AuthRequest>,
+    handler: web::Data<Arc<AuthenticateApiKey>>,
+    sink: web::Data<dyn AuthEventSink>,
+) -> HttpResponse {
     // Pull the request id the middleware stashed in extensions and open a
     // span for the whole use case. Every log line emitted while this future
     // is polled — including the `log::error!`/`tracing::error!` calls down in
@@ -100,11 +132,7 @@ pub async fn auth_endpoint(
         .get::<RequestId>()
         .map(|r| r.as_str().to_owned())
         .unwrap_or_else(|| "-".to_string());
-    let span = tracing::info_span!(
-        "auth",
-        request_id = %request_id,
-        device = %body.auth_device
-    );
+    let span = tracing::info_span!("auth", request_id = %request_id);
     run_auth(body, handler, sink).instrument(span).await
 }
 
@@ -136,8 +164,6 @@ async fn run_auth(
                 sink.get_ref(),
                 now,
                 0,
-                body.auth_key.clone(),
-                body.auth_device.clone(),
                 usage_f,
                 Some("UnknownKey"),
                 elapsed_us(start),
@@ -153,8 +179,6 @@ async fn run_auth(
                 sink.get_ref(),
                 now,
                 0,
-                body.auth_key.clone(),
-                body.auth_device.clone(),
                 usage_f,
                 Some("UnknownKey"),
                 elapsed_us(start),
@@ -169,16 +193,13 @@ async fn run_auth(
     match outcome {
         AuthOutcome::Success { key, remaining } => {
             tracing::info!(
-                device = key.device_id.as_str(),
-                subscription = ?key.subscription.as_ref().map(|s| s.as_str()),
+                auth_key_id = key.id.value(),
                 remaining = remaining.value(),
                 "auth success"
             );
             sink.record(AuthEvent {
                 occurred_at: now,
                 auth_key_id: key.id.value() as i64,
-                auth_key: key.key.as_str().to_string(),
-                device_id: key.device_id.as_str().to_string(),
                 usage: usage_f,
                 remaining_after: remaining.value(),
                 decision: AuthEventDecision::Allowed,
@@ -214,8 +235,6 @@ async fn run_auth(
                 sink.get_ref(),
                 now,
                 0,
-                body.auth_key.clone(),
-                body.auth_device.clone(),
                 usage_f,
                 Some(reason_str(&reason)),
                 elapsed_us(start),
@@ -230,8 +249,6 @@ async fn run_auth(
                 sink.get_ref(),
                 now,
                 0,
-                body.auth_key.clone(),
-                body.auth_device.clone(),
                 usage_f,
                 Some("BackendError"),
                 elapsed_us(start),
@@ -263,13 +280,10 @@ fn elapsed_us(start: std::time::Instant) -> u32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_denied(
     sink: &dyn AuthEventSink,
     now: chrono::DateTime<Utc>,
     auth_key_id: i64,
-    auth_key: String,
-    device_id: String,
     usage: f64,
     denial_reason: Option<&'static str>,
     latency_us: u32,
@@ -277,8 +291,6 @@ fn emit_denied(
     sink.record(AuthEvent {
         occurred_at: now,
         auth_key_id,
-        auth_key,
-        device_id,
         usage,
         remaining_after: 0.0,
         decision: AuthEventDecision::Denied,

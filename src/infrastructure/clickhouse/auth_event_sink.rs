@@ -37,11 +37,15 @@ struct AuthEventRow {
 
 impl From<AuthEvent> for AuthEventRow {
     fn from(e: AuthEvent) -> Self {
+        // The event type has no credential/device strings. Generate labels
+        // here so every caller of the sink follows the same privacy contract.
+        let auth_key = e.key_label();
+        let device_id = e.device_label();
         Self {
             occurred_at: e.occurred_at,
             auth_key_id: e.auth_key_id,
-            auth_key: e.auth_key,
-            device_id: e.device_id,
+            auth_key,
+            device_id,
             usage: e.usage,
             remaining_after: e.remaining_after,
             decision: i8::from(e.decision),
@@ -126,6 +130,42 @@ impl AuthEventSink for ClickHouseAuthEventSink {
                     "auth event dropped: ClickHouse sink buffer full"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(auth_key_id: i64) -> AuthEvent {
+        AuthEvent {
+            occurred_at: chrono::Utc::now(),
+            auth_key_id,
+            usage: 0.5,
+            remaining_after: 9.5,
+            decision: AuthEventDecision::Allowed,
+            denial_reason: None,
+            latency_us: 42,
+        }
+    }
+
+    #[test]
+    fn row_identity_is_generated_from_the_authoritative_row_id() {
+        let row = AuthEventRow::from(event(42));
+        assert_eq!(row.auth_key, "key:42");
+        assert_eq!(row.device_id, "device:42");
+        assert_eq!(row.auth_key_id, 42);
+        assert_eq!(row.usage, 0.5);
+        assert_eq!(row.remaining_after, 9.5);
+    }
+
+    #[test]
+    fn unknown_identity_uses_a_fixed_label() {
+        for id in [0, -1] {
+            let row = AuthEventRow::from(event(id));
+            assert_eq!(row.auth_key, "unknown");
+            assert_eq!(row.device_id, "unknown");
         }
     }
 }

@@ -23,8 +23,8 @@ mod common;
 
 use chrono::{DateTime, Duration, Utc};
 use koentji::domain::authentication::{
-    AuthKey, ConsumeOutcome, DeviceId, IssueKeyCommand, IssuedKeyId, IssuedKeyRepository,
-    RateLimitAmount, RateLimitUsage, SubscriptionName,
+    AuthKey, ConsumeOutcome, DenialReason, DeviceId, IssueKeyCommand, IssuedKeyId,
+    IssuedKeyRepository, RateLimitAmount, RateLimitUsage, SubscriptionName,
 };
 use koentji::infrastructure::postgres::PostgresIssuedKeyRepository;
 use std::sync::Arc;
@@ -166,7 +166,7 @@ async fn consume_quota_allows_and_decrements_within_quota() {
 
     match out {
         ConsumeOutcome::Allowed { remaining, .. } => assert_eq!(remaining.value(), 9.0),
-        ConsumeOutcome::RateLimitExceeded => panic!("expected Allowed"),
+        ConsumeOutcome::Denied { .. } => panic!("expected Allowed"),
     }
 }
 
@@ -197,7 +197,7 @@ async fn consume_quota_allows_exactly_at_the_boundary() {
 
     match out {
         ConsumeOutcome::Allowed { remaining, .. } => assert_eq!(remaining.value(), 0.0),
-        ConsumeOutcome::RateLimitExceeded => panic!("expected Allowed at boundary"),
+        ConsumeOutcome::Denied { .. } => panic!("expected Allowed at boundary"),
     }
 
     let next = r
@@ -209,7 +209,12 @@ async fn consume_quota_allows_exactly_at_the_boundary() {
         )
         .await
         .expect("consume must not error");
-    assert!(matches!(next, ConsumeOutcome::RateLimitExceeded));
+    assert!(matches!(
+        next,
+        ConsumeOutcome::Denied {
+            reason: DenialReason::RateLimitExceeded
+        }
+    ));
 }
 
 #[tokio::test]
@@ -243,7 +248,7 @@ async fn consume_quota_resets_when_the_window_has_elapsed() {
 
     match out {
         ConsumeOutcome::Allowed { remaining, .. } => assert_eq!(remaining.value(), 9.0),
-        ConsumeOutcome::RateLimitExceeded => panic!("expected reset + Allowed"),
+        ConsumeOutcome::Denied { .. } => panic!("expected reset + Allowed"),
     }
 }
 
@@ -316,7 +321,12 @@ async fn consume_quota_denies_when_usage_exceeds_daily() {
         .await
         .expect("consume must not error");
 
-    assert!(matches!(out, ConsumeOutcome::RateLimitExceeded));
+    assert!(matches!(
+        out,
+        ConsumeOutcome::Denied {
+            reason: DenialReason::RateLimitExceeded
+        }
+    ));
 }
 
 #[tokio::test]
@@ -797,4 +807,29 @@ async fn extend_expiration_returns_none_for_an_unknown_id() {
         .await
         .expect("extend must not error");
     assert!(out.is_none());
+}
+
+#[tokio::test]
+async fn concurrent_same_device_claims_resolve_the_same_binding() {
+    let pool = fresh_pool().await;
+    let inserted = a_key().with_device("-").insert(&pool).await;
+    let repo = Arc::new(repo(pool));
+    let barrier = Arc::new(tokio::sync::Barrier::new(8));
+    let mut attempts = Vec::new();
+    for _ in 0..8 {
+        let repo = repo.clone();
+        let barrier = barrier.clone();
+        let raw_key = inserted.key.clone();
+        attempts.push(tokio::spawn(async move {
+            barrier.wait().await;
+            repo.claim_unclaimed_key(&auth_key(&raw_key), &device("same-device"))
+                .await
+                .unwrap()
+                .unwrap()
+                .id
+        }));
+    }
+    for attempt in attempts {
+        assert_eq!(attempt.await.unwrap().value(), inserted.id);
+    }
 }

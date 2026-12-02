@@ -7,7 +7,7 @@
 // immediately.
 import { test, expect } from '@playwright/test';
 import { withDb, insertKey, setRateLimitRemaining } from '../../fixtures/db';
-import { chExec, waitForAuthEvents } from '../../fixtures/clickhouse';
+import { waitForAuthEvents } from '../../fixtures/clickhouse';
 
 const PREFIX = 'e2e_v1ch_';
 const KEYS = {
@@ -22,18 +22,27 @@ const DEVICES = {
 };
 
 test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
+  let allowedId: number;
+  let startedAt: number;
+  // Unknown identities are deliberately grouped, so use distinct test costs
+  // to correlate each denied request without storing the submitted key.
+  const deniedUsage = 1 + Math.random();
+  const unknownUsage = 2 + Math.random();
+
   test.beforeAll(async () => {
+    startedAt = Date.now();
     await withDb(async (c) => {
       await c.query(
         "DELETE FROM authentication_keys WHERE key LIKE 'e2e_v1ch_%' OR device_id LIKE 'e2e_v1ch_%'",
       );
-      await insertKey(c, {
+      const allowed = await insertKey(c, {
         key: KEYS.allowed,
         device_id: DEVICES.allowed,
         subscription_type_name: 'free',
         rate_limit_daily: 100,
         rate_limit_remaining: 100,
       });
+      allowedId = allowed.id;
       const denied = await insertKey(c, {
         key: KEYS.denied,
         device_id: DEVICES.denied,
@@ -45,8 +54,6 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
       // doesn't refill the bucket on first hit.
       await setRateLimitRemaining(c, denied.id, 0.25);
     });
-    // Clear any stale rows from prior runs. Mutation, not a SELECT.
-    await chExec(`ALTER TABLE auth_events DELETE WHERE auth_key LIKE 'e2e_v1ch_%'`);
   });
 
   test.afterAll(async () => {
@@ -63,11 +70,14 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
     });
     expect(res.status()).toBe(200);
 
-    const rows = await waitForAuthEvents(`auth_key = '${KEYS.allowed}'`, 1);
+    const rows = await waitForAuthEvents(`auth_key_id = ${allowedId} AND ts >= fromUnixTimestamp64Milli(${startedAt})`, 1);
     expect(rows).toHaveLength(1);
     const row = rows[0];
     expect(row.decision).toBe('allowed');
-    expect(row.device_id).toBe(DEVICES.allowed);
+    expect(row.auth_key).toBe(`key:${allowedId}`);
+    expect(row.device_id).toBe(`device:${allowedId}`);
+    expect(JSON.stringify(row)).not.toContain(KEYS.allowed);
+    expect(JSON.stringify(row)).not.toContain(DEVICES.allowed);
     // The event carries the true fractional usage/remaining even though
     // the HTTP envelope ceils the remaining away.
     expect(row.usage).toBeCloseTo(0.5, 9);
@@ -78,12 +88,14 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
 
   test('429 v1 request emits a Denied AuthEvent with RateLimitExceeded', async ({ request }) => {
     const res = await request.post('/v1/auth', {
-      data: { auth_key: KEYS.denied, auth_device: DEVICES.denied, rate_limit_usage: 1.0 },
+      data: { auth_key: KEYS.denied, auth_device: DEVICES.denied, rate_limit_usage: deniedUsage },
     });
     expect(res.status()).toBe(429);
 
-    const rows = await waitForAuthEvents(`auth_key = '${KEYS.denied}'`, 1);
+    const rows = await waitForAuthEvents(`auth_key_id = 0 AND usage = ${deniedUsage} AND denial_reason = 'RateLimitExceeded' AND ts >= fromUnixTimestamp64Milli(${startedAt})`, 1);
     expect(rows).toHaveLength(1);
+    expect(rows[0].auth_key).toBe('unknown');
+    expect(rows[0].device_id).toBe('unknown');
     expect(rows[0].decision).toBe('denied');
     expect(rows[0].denial_reason).toBe('RateLimitExceeded');
     expect(rows[0].remaining_after).toBe(0);
@@ -91,12 +103,14 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
 
   test('401 unknown v1 request emits a Denied AuthEvent with UnknownKey', async ({ request }) => {
     const res = await request.post('/v1/auth', {
-      data: { auth_key: KEYS.unknown, auth_device: DEVICES.unknown, rate_limit_usage: 1.0 },
+      data: { auth_key: KEYS.unknown, auth_device: DEVICES.unknown, rate_limit_usage: unknownUsage },
     });
     expect(res.status()).toBe(401);
 
-    const rows = await waitForAuthEvents(`auth_key = '${KEYS.unknown}'`, 1);
+    const rows = await waitForAuthEvents(`auth_key_id = 0 AND usage = ${unknownUsage} AND denial_reason = 'UnknownKey' AND ts >= fromUnixTimestamp64Milli(${startedAt})`, 1);
     expect(rows).toHaveLength(1);
+    expect(rows[0].auth_key).toBe('unknown');
+    expect(rows[0].device_id).toBe('unknown');
     expect(rows[0].decision).toBe('denied');
     expect(rows[0].denial_reason).toBe('UnknownKey');
   });
