@@ -6,6 +6,7 @@
 // we poll on a deadline rather than assuming a single SELECT sees the row
 // immediately.
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, setRateLimitRemaining } from '../../fixtures/db';
 import { waitForAuthEvents } from '../../fixtures/clickhouse';
 
@@ -65,7 +66,7 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
   });
 
   test('Allowed v1 request emits an Allowed AuthEvent', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.allowed, auth_device: DEVICES.allowed, rate_limit_usage: 0.5 },
     });
     expect(res.status()).toBe(200);
@@ -87,7 +88,7 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
   });
 
   test('429 v1 request emits a Denied AuthEvent with RateLimitExceeded', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.denied, auth_device: DEVICES.denied, rate_limit_usage: deniedUsage },
     });
     expect(res.status()).toBe(429);
@@ -102,7 +103,7 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
   });
 
   test('401 unknown v1 request emits a Denied AuthEvent with UnknownKey', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.unknown, auth_device: DEVICES.unknown, rate_limit_usage: unknownUsage },
     });
     expect(res.status()).toBe(401);

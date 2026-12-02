@@ -2,10 +2,10 @@ use leptos::prelude::*;
 
 #[server]
 pub async fn login(username: String, password: String) -> Result<bool, ServerFnError> {
+    use crate::admin_session::Session;
     use crate::domain::admin_access::{
         equals_in_constant_time, AttemptDecision, LoginAttemptLedger,
     };
-    use actix_session::Session;
     use actix_web::{web, HttpRequest};
     use leptos_actix::extract;
     use std::sync::Arc;
@@ -131,7 +131,7 @@ fn load_admin_credentials() -> Option<()> {
 
 #[server]
 pub async fn logout() -> Result<(), ServerFnError> {
-    use actix_session::Session;
+    use crate::admin_session::Session;
     use leptos_actix::extract;
 
     let session = extract::<Session>().await?;
@@ -147,7 +147,7 @@ pub async fn logout() -> Result<(), ServerFnError> {
 
 #[server]
 pub async fn get_current_user() -> Result<Option<String>, ServerFnError> {
-    use actix_session::Session;
+    use crate::admin_session::Session;
     use leptos_actix::extract;
 
     let session = extract::<Session>().await?;

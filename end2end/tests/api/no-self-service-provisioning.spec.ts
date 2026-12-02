@@ -11,6 +11,7 @@
 // unknown key — 401 with the frozen UnknownKey envelope, and no row is
 // written to the database.
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { countKeysByDevice, countKeysByKey, withDb } from '../../fixtures/db';
 
 const MARKER = 'FREE_TRIAL';
@@ -26,7 +27,7 @@ test.describe('POST /v1/auth — no self-service provisioning', () => {
   test('the retired FREE_TRIAL marker is denied and provisions nothing', async ({ request }) => {
     expect(await withDb((c) => countKeysByDevice(c, DEVICE))).toBe(0);
 
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: MARKER, auth_device: DEVICE, rate_limit_usage: 1 },
     });
 
@@ -44,7 +45,7 @@ test.describe('POST /v1/auth — no self-service provisioning', () => {
   });
 
   test('a second call is still denied — no row appeared in between', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: MARKER, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(401);

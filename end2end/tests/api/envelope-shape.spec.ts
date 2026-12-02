@@ -5,6 +5,7 @@
 //     username, email, valid_until, rate_limit_remaining } }
 // Error strings verified against src/interface/http/i18n.rs (byte-identical).
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey } from '../../fixtures/db';
 
 const PREFIX = 'e2e_envA_';
@@ -67,7 +68,7 @@ test.describe('POST /v1/auth — envelope shape (G1)', () => {
   });
 
   test('200 success envelope exposes the frozen field set', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.ok, auth_device: DEVICES.ok, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(200);
@@ -90,7 +91,7 @@ test.describe('POST /v1/auth — envelope shape (G1)', () => {
   });
 
   test('401 unknown key returns bilingual non-empty envelope', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: {
         auth_key: `${PREFIX}definitely_unknown`,
         auth_device: `${PREFIX}nobody`,
@@ -114,7 +115,7 @@ test.describe('POST /v1/auth — envelope shape (G1)', () => {
   });
 
   test('401 revoked key renders the revoked bilingual strings', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: {
         auth_key: KEYS.revoked,
         auth_device: DEVICES.revoked,
@@ -136,7 +137,7 @@ test.describe('POST /v1/auth — envelope shape (G1)', () => {
   });
 
   test('429 rate-limit exceeded renders the rate-limit bilingual strings', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: {
         auth_key: KEYS.rateLimited,
         auth_device: DEVICES.rateLimited,

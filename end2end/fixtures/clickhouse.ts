@@ -69,8 +69,10 @@ export async function waitForAuthEvents(
   const deadline = Date.now() + timeoutMs;
   let last: AuthEventRow[] = [];
   while (Date.now() < deadline) {
+    // JSON already encodes DateTime64 and Int64 as strings. Same-name casts
+    // become aliases in WHERE and can turn numeric ID comparisons into errors.
     last = await chQuery<AuthEventRow>(
-      `SELECT toString(ts) AS ts, toString(auth_key_id) AS auth_key_id, auth_key,
+      `SELECT ts, auth_key_id, auth_key,
               device_id, usage, remaining_after, decision, denial_reason, latency_us
          FROM auth_events
         WHERE ${where}

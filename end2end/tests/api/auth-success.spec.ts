@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, deleteKeyByKey } from '../../fixtures/db';
 
 const KEY = 'klab_e2e_api_success_0001';
@@ -25,7 +26,7 @@ test.describe('POST /v1/auth — success', () => {
   });
 
   test('200 with success envelope and decrements rate_limit_remaining', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(200);
@@ -44,7 +45,7 @@ test.describe('POST /v1/auth — success', () => {
   });
 
   test('second call hits cache and returns consistent shape', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 2 },
     });
     expect(res.status()).toBe(200);
@@ -53,19 +54,19 @@ test.describe('POST /v1/auth — success', () => {
   });
 
   test('default rate_limit_usage = 1 when omitted', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE },
     });
     expect(res.status()).toBe(200);
   });
 
   test('rate_limit_usage = 0 is coerced to 1 and decrements the ledger', async ({ request }) => {
-    const before = await request.post('/v1/auth', {
+    const before = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     const beforeRemaining = (await before.json()).data.rate_limit_remaining;
 
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 0 },
     });
     expect(res.status()).toBe(200);
@@ -74,12 +75,12 @@ test.describe('POST /v1/auth — success', () => {
   });
 
   test('negative rate_limit_usage is coerced to 1 and decrements the ledger', async ({ request }) => {
-    const before = await request.post('/v1/auth', {
+    const before = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     const beforeRemaining = (await before.json()).data.rate_limit_remaining;
 
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: -7 },
     });
     expect(res.status()).toBe(200);

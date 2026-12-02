@@ -105,14 +105,14 @@ test.describe('analytics page', () => {
   });
 
   test('auto-refreshes the snapshot on a timer without interaction', async ({ page }) => {
-    // The page re-fetches every 30s; give it ~35s of slack on top of the
-    // initial load. No user interaction between the two POSTs.
-    test.slow();
-
     await gotoAnalytics(page);
+    // Polling defaults to Off to protect ClickHouse. Choose a live cadence,
+    // then require a scheduled response without any further interaction.
+    const refresh = page.getByLabel('Auto-refresh interval');
+    await expect(refresh).toHaveValue('0');
+    await refresh.selectOption('5');
 
-    // A second snapshot POST must arrive on its own within the refresh window.
-    await page.waitForResponse((r) => SNAPSHOT_URL.test(r.url()), { timeout: 40_000 });
+    await page.waitForResponse((r) => SNAPSHOT_URL.test(r.url()), { timeout: 10_000 });
 
     await expect(page.getByText(/Failed to load/i)).toHaveCount(0);
   });

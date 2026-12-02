@@ -8,6 +8,7 @@ import {
   ADMIN_USERNAME,
   BASE_URL,
   DATABASE_URL,
+  EXTERNAL_SERVER,
   REPO_ROOT,
   STORAGE_STATE_PATH,
   TEST_DB_HOST,
@@ -113,7 +114,11 @@ async function loginAndSaveStorage(): Promise<void> {
 
 export default async function globalSetup(_config: FullConfig): Promise<void> {
   await ensureDatabaseExists();
-  runMigrations();
+  if (EXTERNAL_SERVER) {
+    log('using an external server; its startup must already have applied migrations');
+  } else {
+    runMigrations();
+  }
   await seedBaseline();
   await loginAndSaveStorage();
   log('global setup complete');

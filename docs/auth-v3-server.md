@@ -169,23 +169,49 @@ real HTTP sockets. It uses only the disposable Rust test database and removes
 its temporary keys and process on completion.
 
 
-## Dependency release blocker
+## Dependency security and remaining release gates
 
-A fresh RustSec audit on 2 December 2026 reports **35 vulnerability findings**
-after the repository's two existing exceptions. Auditing the original
-`07f65c7` lockfile against the same advisory database produces the identical
-35 advisory/package/version tuples: this branch introduces no additional
-findings. No new exceptions were added. The inherited findings include Actix
-HTTP parsing/decompression, cookie, TLS/QUIC, Swagger ZIP extraction, and zstd
-packages. The image build also reports four existing npm dependency findings;
-this branch does not change the npm lockfile.
+The dependency remediation retains stable Leptos 0.8 and the declared Rust
+1.91 toolchain. The resolved graph uses Actix Web 4.20.0 / Actix HTTP 3.22.2,
+maintained `cookie` 0.18.3 through `admin_session`, Utoipa 6 with vendored Swagger
+UI 10.0.2 / ZIP 9.9.0, and patched compression dependencies. Actix's optional
+older cookie and HTTP/2 dependency paths, including Leptos Actix's default
+HTTP/2 feature, are disabled. This app's origin serves HTTP/1; ingress transport
+configuration remains an operational concern.
 
-This server trial is not a production release candidate until the inherited
-framework and dependency findings are reviewed and remediated. V3 rejects HTTP
-`Content-Encoding` with 415 before invoking a body extractor; compact encrypted
-JOSE needs no HTTP compression. That focused guard does not fix the shared
-HTTP parser or the other inherited dependency findings. See the original
-advisory identifiers in the local audit evidence and the
-[RustSec database](https://rustsec.org/advisories/) for remediation details.
+SQLx remains on 0.8.6 with the PostgreSQL runtime and row derives. Its chrono,
+UUID, and JSON codecs are enabled directly on the PostgreSQL driver. Unused
+MySQL, SQLite, RSA, and optional TLS/QUIC lockfile paths are removed rather than
+hidden by audit exceptions. PostgreSQL TLS remains unconfigured in this profile;
+this dependency cleanup does not establish encrypted internal database traffic.
+
+The earlier server-trial report contained 35 vulnerability findings after its
+two inherited exceptions. A fresh **full audit without ignores** of the resolved
+lockfile on 2 December 2026 reports **one vulnerability and two unmaintained
+warnings**. The obsolete RSA and h2 exceptions are removed, and CI continues to
+show the complete audit result. This is not a zero-finding audit.
+
+The remaining vulnerability is `actix-files` 0.6.10,
+[RUSTSEC-2026-0443](https://rustsec.org/advisories/RUSTSEC-2026-0443.html): hidden
+file disclosure through Windows 8.3 short-name aliases. The advisory's
+`affected.os` metadata lists only `windows`, so the Linux Docker/RKE2 deployment
+is outside this advisory's affected OS. The full platform-unfiltered audit
+still fails. The explicit decision to preserve the stable Leptos 0.8 integration
+retains that dependency; the advisory identifies `actix-files >=0.7.4` as the
+patched line. Do not infer support for Windows deployments or suppress the
+finding from this Linux applicability assessment.
+
+The remaining warnings identify unmaintained `chrono` 0.4.45 and `paste` 1.0.15.
+They remain visible and are not described as fixed. Rust, v1/v2 API, v3 Go
+consumer, admin/browser, and packaged-image regressions passed; exact results
+and remaining limits are recorded in [the validation record](auth-v3-validation.md),
+separately from historical server-trial evidence.
+
+V3 continues to reject HTTP `Content-Encoding` with 415 before its body
+extractor; compact encrypted JOSE needs no HTTP compression. This protocol guard
+is independent of the patched shared HTTP parsing/decompression dependencies.
+The reviewed KMS/key lifecycle, real ingress/admin protections, database
+failover and external restore fencing, rotation drills, and addon integration
+gates described above remain prerequisites for production.
 
 Historical analytics retain their earlier labels. Queries grouped by the old `auth_key` label can show separate historical and new label series during coexistence; historical data is not rewritten by this trial.

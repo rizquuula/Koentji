@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, deleteKeyByKey } from '../../fixtures/db';
 
 const KEYS = {
@@ -40,7 +41,7 @@ test.describe('POST /v1/auth — error paths', () => {
   });
 
   test('401 — unknown key', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: 'klab_nope_nope_nope_404', auth_device: 'nobody', rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(401);
@@ -49,7 +50,7 @@ test.describe('POST /v1/auth — error paths', () => {
   });
 
   test('401 — revoked key', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.revoked, auth_device: 'api-device-revoked', rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(401);
@@ -58,7 +59,7 @@ test.describe('POST /v1/auth — error paths', () => {
   });
 
   test('401 — expired (non-trial) key', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.expired, auth_device: 'api-device-expired', rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(401);
@@ -67,7 +68,7 @@ test.describe('POST /v1/auth — error paths', () => {
   });
 
   test('401 — free trial expired', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: {
         auth_key: KEYS.free_trial_expired,
         auth_device: 'api-device-ft-expired',

@@ -26,15 +26,11 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires CLICKHOUSE_URL — run with: cargo test --features ssr clickhouse_sink -- --ignored"]
     async fn sink_records_events_to_clickhouse() {
-        let url = match std::env::var("CLICKHOUSE_URL") {
-            Ok(u) => u,
-            Err(_) => {
-                eprintln!("CLICKHOUSE_URL not set — skipping smoke test");
-                return;
-            }
-        };
-
-        let client = clickhouse::Client::default().with_url(&url);
+        std::env::var("CLICKHOUSE_URL")
+            .expect("CLICKHOUSE_URL must identify a disposable ClickHouse database");
+        // Use the application's URL parser so credentials and database selection
+        // match the server instead of silently querying as the default user.
+        let client = koentji::clickhouse_db::create_client().await;
         let sink = ClickHouseAuthEventSink::spawn(client.clone());
 
         // Synthetic opaque ID per run; no fixture credential enters the sink.

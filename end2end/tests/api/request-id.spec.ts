@@ -10,6 +10,7 @@
 // API can't easily smuggle raw tabs/newlines past the HTTP parser.
 
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -47,7 +48,7 @@ test.describe('X-Request-Id middleware', () => {
 
   test('echoes inbound id on POST /v1/auth regardless of auth outcome', async ({ request }) => {
     const inbound = 'test-rid-post-abc';
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       headers: { 'X-Request-Id': inbound },
       data: {
         auth_key: 'klab_nope_nope_nope_404',

@@ -11,7 +11,7 @@ pub mod subscription_service;
 /// itself — there is no route-level guard.
 #[cfg(feature = "ssr")]
 pub(crate) async fn require_admin() -> Result<(), leptos::prelude::ServerFnError> {
-    use actix_session::Session;
+    use crate::admin_session::Session;
     use leptos_actix::extract;
 
     let session = extract::<Session>().await?;

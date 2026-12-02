@@ -3,7 +3,7 @@
 ## What this is
 
 Rust web service (Leptos SSR + actix-web) — the koentji API-key management service.
-The workspace crate is `guardian`.
+The workspace crate is `koentji`.
 It runs on the RKE2 cluster in namespace `koentji` with 3 replicas, one pod per node.
 PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, service `main-rw`).
 
@@ -19,8 +19,14 @@ PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, se
 ## Lint / audit
 
 - `.github/workflows/lint.yml` runs `cargo audit` plus a docker build gate.
-- Two advisories are ignored with justification in the workflow file:
-  RUSTSEC-2023-0071 (rsa, no patch yet) and RUSTSEC-2026-0258 (h2 0.3, needs the hyper 1.x stack upgrade).
+- The audit scans the complete lockfile without advisory ignores. The obsolete
+  rsa and h2 exceptions were removed with those dependency paths.
+- The stable Leptos 0.8 integration still retains `actix-files` 0.6.10 and
+  [RUSTSEC-2026-0443](https://rustsec.org/advisories/RUSTSEC-2026-0443.html).
+  Its affected-OS metadata lists Windows; the Linux deployment is outside that
+  advisory's affected OS, but the full unfiltered audit remains failing and
+  visible. Retaining this dependency is an explicit stability choice, not a
+  zero-finding audit result. See `docs/auth-v3-validation.md` for current evidence.
 
 ## Deployment (kube / docker)
 

@@ -1,4 +1,6 @@
 #![recursion_limit = "256"]
+#[cfg(feature = "ssr")]
+pub mod admin_session;
 pub mod app;
 #[cfg(feature = "ssr")]
 pub mod application;

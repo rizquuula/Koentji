@@ -1,14 +1,82 @@
 # Auth v3 server trial validation
 
-Validation date: 2 December 2026. Baseline: `07f65c7c217a`.
-Implementation branch: `codex/auth-v3-security`, isolated from the original
-checkout at `/Users/rizquuula/Playground/Koentji-auth-v3`.
+Validation record: 3 December 2026 (Asia/Jakarta; runs completed on 2 December UTC). Original source baseline: `07f65c7c217a`.
+Server implementation baseline before dependency remediation: `1ea6b76`.
+Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
+`/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
+`/Users/rizquuula/Playground/Koentji`.
 
 This evidence covers the Koentji server trial. Addon migration and production
 rollout remain separate work. V1 and the v2 compatibility alias continue to
 serve non-enrolled license units; an explicitly enrolled unit remains v3-only.
 
-| Check | Result |
+## Current dependency remediation
+
+Stable Leptos 0.8 and the Rust 1.91 builder are retained; `Cargo.toml` now
+explicitly declares Rust 1.91. The resolved lockfile includes Actix Web 4.20.0,
+Actix HTTP 3.22.2, `cookie` 0.18.3, Utoipa 6.0.0, vendored Swagger UI 10.0.2,
+ZIP 9.9.0, and zstd 0.14.5 / zstd-safe 8.4.0 / zstd-sys 2.2.0. The replaced
+`actix-session` dependency and optional older cookie/HTTP2 paths are absent.
+The application-owned admin session uses the maintained cookie private jar;
+its encrypted-cookie compatibility and real login/logout behavior passed the current regression checks.
+
+SQLx stays on 0.8.6, with PostgreSQL runtime/derives and direct PostgreSQL
+chrono, UUID, and JSON codec features. This removes unused MySQL, SQLite,
+`libsqlite3-sys`, RSA, and optional TLS/QUIC lockfile paths. The previous RSA and
+h2 audit ignores are removed. The full audit remains enabled without platform
+filtering or new exceptions.
+
+| Current check | Result |
+| --- | --- |
+| Full RustSec lockfile scan without ignores | **Failed: one vulnerability and two unmaintained warnings**, from `.plans/dependency-audit-resolved.json` |
+| Linux-target audit diagnostic, without ignores | `cargo audit --no-fetch --target-os linux --json` exited 0 with zero vulnerabilities and two warnings; this filtered diagnostic does not replace the failing full inventory scan |
+| Rust 1.91 SSR/session/HTTP regression suite | 313 passed, zero failed, one ignored live ClickHouse test; includes seven new encrypted-session compatibility/security tests and actual-server v1/v2/v3 HTTP coverage |
+| Live ClickHouse sink smoke | One additional test passed against disposable ClickHouse 25.8.33.6; credentials and database use the application URL parser, and telemetry contains opaque labels |
+| Identical Playwright API contracts against v1 and v2, including ClickHouse | 37/37 passed on `/v1/auth`, then 37/37 on `/v2/auth`, with retries disabled. Runtime access logs confirm requests reached each selected route, including 200/401/429 outcomes |
+| Actual admin browser login/logout and protected routes | All 96 UI checks passed: 47 authenticated Chromium, 31 guest Chromium, and 18 WebKit smoke tests; includes login/logout, cookie removal, lockout, protected routes, key CRUD, clipboard, and clean hydration |
+| V3 protocol/adversarial/Go interoperability regressions | Rust protocol, 11 adversarial/state tests, nine strict JOSE/interop tests, and actual-process HTTP trial passed; Go independently verified a newly emitted Rust signature/JWE/thumbprint. The Go consumer against the remediated packaged image also passed trusted bootstrap, encrypted activation, credential-free renewal, and byte-identical persisted retry |
+| Formatting, Clippy, and hydrate build | Rust 1.91 formatting and full all-features/tests Clippy with warnings denied passed; changed ClickHouse smoke test also passed targeted Clippy. TypeScript check passed. Release hydrate JS/WASM build also passed |
+| Audit workflow lint | `actionlint .github/workflows/lint.yml` passed after removing the obsolete ignores |
+| Rebuilt packaged image and runtime checks | `linux/amd64` image `koentji:dependency-candidate` built on Rust 1.91, ran as non-root `koentji`, and reported healthy. Health/readiness/version probes, OpenAPI 3.1.0, vendored Swagger rendering both legacy routes, and encoded v3-body rejection with 415 passed. Sampled legacy/v3 fixture credentials were absent from captured runtime logs |
+
+The remaining vulnerability is `actix-files` 0.6.10,
+[RUSTSEC-2026-0443](https://rustsec.org/advisories/RUSTSEC-2026-0443.html).
+The advisory covers hidden-file disclosure through Windows 8.3 short-name
+aliases, lists only `windows` in `affected.os`, and identifies `actix-files
+>=0.7.4` as patched. The Linux Docker/RKE2 deployment is outside this specific
+advisory's affected OS. That applicability assessment does **not** make the
+complete lockfile scan pass. Retaining the stable Leptos 0.8 integration is an
+explicit decision to retain this residual dependency; Windows deployment is
+not covered by the Linux assessment.
+
+Two unmaintained warnings remain visible:
+[`chrono` 0.4.45 / RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+and [`paste` 1.0.15 / RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436.html).
+Neither warning is claimed as remediated. Compared with the earlier report of
+35 vulnerabilities after its exceptions, the current full scan reports one
+without any ignores. This is a reduction in findings, not a clean full audit.
+
+The remediated local image ID is
+`sha256:4e0bb7b40c356b970b097056b76e77b3c4dac78060c462bc5b6f65f8bf253b1f`;
+the build records image configuration
+`sha256:a992ada9b07552509e88bb24ad90b0e8f19ef2e9da02580119bc573b530e4ee3`.
+It was not published or deployed. Tests used disposable PostgreSQL 16 and
+ClickHouse 25.8.33.6, synthetic credentials, and separate temporary v3 keys.
+The temporary app/browser/ClickHouse containers, dedicated fixture database,
+private-key files/volume, and browser session state were removed after testing.
+
+Current local evidence is saved under ignored `.plans/dependency-*.log` and
+`.plans/dependency-audit-*.json`. Regression setup corrected two pre-existing
+ClickHouse helper defects: missing URL credentials/database in the Rust smoke
+client and same-name string aliases affecting numeric predicates in the
+Playwright query. API assertions remain unchanged. The analytics timer test
+now checks the existing Off default and selects a live cadence before requiring
+an unattended refresh. Browser tests use the app container's network namespace
+and loopback so clipboard APIs receive a trusted local context.
+
+## Historical server-trial evidence
+
+| Historical check at `1ea6b76` | Recorded result |
 | --- | --- |
 | Rust 1.91 SSR suite, disposable PostgreSQL 16 | 306 passed, zero failed, one ignored ClickHouse integration smoke test |
 | Actual Koentji process over HTTP | Bootstrap, activation, renewal, exact retry, signed revocation denial, legacy coexistence, trust-pin startup rejection, and startup issuance fence passed |
@@ -22,16 +90,18 @@ serve non-enrolled license units; an explicitly enrolled unit remains v3-only.
 | Packaged legacy/encoding behavior | `/v1/auth` and `/v2/auth` returned 200 for an unmigrated fixture; HTTP-encoded v3 input returned 415 |
 | Packaged runtime log scan | Neither synthetic legacy nor v3 license credential appeared in captured logs |
 | Independent Go consumer against packaged image | Passed: trusted bootstrap, protected activation/enrollment, credential-free renewal, and byte-identical persisted retry |
-| RustSec audit | Failed: 35 findings, identical to the baseline lockfile; zero newly introduced findings and no new exceptions |
+| Historical RustSec audit | Failed with 35 findings after the two inherited RSA/h2 exceptions; matched the original baseline lockfile at that time |
 
-The complete Rust suite ran after the emulated image build finished. Running
+These historical checks predate the dependency and admin-session changes above. They do
+not establish that the remediated graph has passed regression verification.
+The earlier complete Rust suite ran after the emulated image build finished. Running
 its timed stress checks while the cross-platform compiler competed for local
 resources produced fail-closed 503 responses; timeouts were not relaxed.
 The minute-budget test accounts for a real minute rollover and still requires
 shared accounting across three service objects. Migration cleanup uses a unique
 disposable database and forces only its own test sessions to close.
 
-The final local image is `koentji:auth-v3-candidate`, with image configuration
+The historical local image used the tag `koentji:auth-v3-candidate`, with image configuration
 SHA-256 `fb849a6baf1ea9f7ca69cff051d5a8a27bb16fd4deeb248c11df7989e3e8f780`.
 It was not published or deployed. Runtime tests used disposable databases,
 synthetic license credentials, separate temporary online keys, and a public
@@ -51,7 +121,7 @@ docker run --rm --network koentji-auth-v3-test \
   -v koentji-auth-v3-target:/app/target -w /app rust:1.91-bookworm \
   cargo test --locked -j 2 --features ssr -- --test-threads=1
 
-docker buildx build --platform linux/amd64 --load -t koentji:auth-v3-candidate .
+docker buildx build --platform linux/amd64 --load -t koentji:dependency-candidate .
 ```
 
 See [server setup and protocol](auth-v3-server.md) and
@@ -61,22 +131,26 @@ creates its own test database; it must not target a production cluster.
 
 ## Release limits
 
-The RustSec audit used the repository's existing `RUSTSEC-2023-0071` and
-`RUSTSEC-2026-0258` exceptions. A separate audit of the original lockfile against
-the same advisory database matched all 35 advisory/package/version tuples.
-Framework/TLS/compression/archive dependencies require remediation before
-production; this trial adds no audit bypass. The existing npm lockfile also
-produced four vulnerability notices during the image build and was unchanged.
+The current platform-unfiltered RustSec scan remains failing because of the
+explicitly retained `actix-files` finding described above. CI shows the full
+result, with no RSA/h2 ignores and no new advisory suppression. The two
+unmaintained warnings also remain visible.
 
-The full Playwright UI suite and the ignored ClickHouse integration test were
-not run. Captured analytics-event tests, sink-label unit tests, actual HTTP
-legacy contracts, and runtime credential-log scans passed. Historical raw
-credentials and labels were not rewritten or deleted.
+Current verification adds 170 passing Playwright cases (37 per legacy route plus
+96 UI cases) and explicitly executes the otherwise ignored ClickHouse smoke
+test. The original 306-pass record remains historical. The root npm lockfile is
+unchanged; four npm notices from the earlier image build are outside this Rust
+advisory remediation. The separate E2E npm installation currently audits clean.
 
+Historical raw credentials and analytics labels were not rewritten or deleted.
 Production still requires a reviewed KMS/key lifecycle, real ingress source
 policy and measured limits, admin MFA/origin/reauthentication controls,
-operational reset authorization, external restore fencing/reconciliation,
-rotation/recovery drills, and the later addon storage/lease enforcement work.
+operational reset authorization, encrypted internal transport where required,
+external restore fencing/reconciliation, rotation/recovery drills, and the later
+addon storage/lease enforcement work. Stateless admin cookies still do not
+provide server-side revocation of copied cookies or a server-enforced session
+lifetime.
+
 The experimental file provider remains disabled by default and is refused in
 the production cookie posture. Its issuance fence and manifest pin apply at
 startup; they do not replace coordinated multi-pod incident controls.

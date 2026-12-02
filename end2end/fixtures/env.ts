@@ -1,8 +1,20 @@
 import path from 'node:path';
 
-export const E2E_HOST = '127.0.0.1';
+export const E2E_HOST = process.env.E2E_HOST ?? '127.0.0.1';
 export const E2E_PORT = Number(process.env.E2E_PORT ?? 3001);
 export const BASE_URL = `http://${E2E_HOST}:${E2E_PORT}`;
+
+const selectedAuthPath = process.env.E2E_AUTH_PATH ?? '/v1/auth';
+if (selectedAuthPath !== '/v1/auth' && selectedAuthPath !== '/v2/auth') {
+  throw new Error('E2E_AUTH_PATH must be exactly /v1/auth or /v2/auth.');
+}
+export const AUTH_PATH: '/v1/auth' | '/v2/auth' = selectedAuthPath;
+
+const externalServer = process.env.E2E_EXTERNAL_SERVER ?? 'false';
+if (externalServer !== 'true' && externalServer !== 'false') {
+  throw new Error('E2E_EXTERNAL_SERVER must be exactly true or false.');
+}
+export const EXTERNAL_SERVER = externalServer === 'true';
 
 export const TEST_DB_NAME = process.env.E2E_DB_NAME ?? 'koentjilab_test';
 export const TEST_DB_USER = process.env.E2E_DB_USER ?? 'koentji';

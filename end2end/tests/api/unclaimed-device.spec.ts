@@ -10,6 +10,7 @@
 // After adoption the sentinel row no longer exists, so a second device
 // calling the same key gets UnknownKey (401).
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, countKeysByKey } from '../../fixtures/db';
 
 const PREFIX = 'e2e_envA_';
@@ -43,7 +44,7 @@ test.describe('POST /v1/auth — unclaimed sentinel adoption (G3)', () => {
   });
 
   test('first call with a real device rebinds the sentinel row', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: REAL_DEVICE, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(200);
@@ -70,7 +71,7 @@ test.describe('POST /v1/auth — unclaimed sentinel adoption (G3)', () => {
   });
 
   test('second call with the adopted device decrements again', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: REAL_DEVICE, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(200);
@@ -82,7 +83,7 @@ test.describe('POST /v1/auth — unclaimed sentinel adoption (G3)', () => {
   });
 
   test('different device after adoption is rejected with 401 unknown', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: OTHER_DEVICE, rate_limit_usage: 1 },
     });
     expect(res.status()).toBe(401);

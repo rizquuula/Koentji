@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, deleteKeyByKey, upsertInterval } from '../../fixtures/db';
 
 const KEY = 'klab_e2e_api_ratelimit_0001';
@@ -33,17 +34,17 @@ test.describe('POST /v1/auth — rate limit exhaustion and reset', () => {
     // daily=2, remaining=2. Predicate is `>=`, so both slots are
     // consumable: first call → remaining=1, second call → remaining=0,
     // third call is refused (remaining < usage).
-    const first = await request.post('/v1/auth', {
+    const first = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(first.status()).toBe(200);
 
-    const second = await request.post('/v1/auth', {
+    const second = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(second.status()).toBe(200);
 
-    const third = await request.post('/v1/auth', {
+    const third = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(third.status()).toBe(429);
@@ -54,7 +55,7 @@ test.describe('POST /v1/auth — rate limit exhaustion and reset', () => {
     // Also need to wait past the AUTH_CACHE_TTL_SECONDS=2 set in fixtures/env.ts.
     await new Promise((r) => setTimeout(r, (INTERVAL_SECONDS + 3) * 1000));
 
-    const fourth = await request.post('/v1/auth', {
+    const fourth = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: DEVICE, rate_limit_usage: 1 },
     });
     expect(fourth.status()).toBe(200);

@@ -1,0 +1,6 @@
+{
+  "generator": "cookie 0.16.2, matching the actix-session 0.10.1 CookieSessionStore payload and cookie configuration",
+  "key": "64 bytes, each byte 0x42; public test material only",
+  "plaintext": {"username": "\"legacy-admin\"", "count": "7"},
+  "set_cookie": "koentjilab_session=40BSTo7fo0sILdpEODL1FGCPUXN6K6TfPoWvzm6FjzdDU+4GVJKbx3PP99gVYTaKgKMXEIKEAXB29NdTvwS+%2Fn0vcBf%2Ff3w%3D; HttpOnly; SameSite=Lax; Secure; Path=/; Max-Age=86400"
+}

@@ -6,6 +6,7 @@
 // to an integer, so the exact post-decrement remainder (99.75) is asserted
 // against the Postgres ledger, not the response body.
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, countKeysByKey } from '../../fixtures/db';
 
 const PREFIX = 'e2e_v1sent_';
@@ -39,7 +40,7 @@ test.describe('POST /v1/auth — unclaimed sentinel adoption', () => {
   });
 
   test('first /v1/auth call with a real device rebinds the sentinel row', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: REAL_DEVICE, rate_limit_usage: 0.25 },
     });
     expect(res.status()).toBe(200);
@@ -66,7 +67,7 @@ test.describe('POST /v1/auth — unclaimed sentinel adoption', () => {
   });
 
   test('different device after adoption is rejected with 401 unknown', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEY, auth_device: OTHER_DEVICE, rate_limit_usage: 1.0 },
     });
     expect(res.status()).toBe(401);

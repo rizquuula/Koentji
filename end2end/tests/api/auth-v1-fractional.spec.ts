@@ -8,6 +8,7 @@
 //   success body = { status: "success", data: { key, device, subscription,
 //     username, email, valid_until, rate_limit_remaining: i32 } }
 import { test, expect } from '@playwright/test';
+import { AUTH_PATH } from '../../fixtures/env';
 import { withDb, insertKey, setRateLimitRemaining } from '../../fixtures/db';
 
 const PREFIX = 'e2e_v1frac_';
@@ -99,7 +100,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
   });
 
   test('401 unknown key returns the bilingual envelope', async ({ request }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: {
         auth_key: `${PREFIX}definitely_unknown`,
         auth_device: `${PREFIX}nobody`,
@@ -118,7 +119,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
   }) => {
     const before = await ledgerRemaining(KEYS.ok);
 
-    const first = await request.post('/v1/auth', {
+    const first = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.ok, auth_device: DEVICES.ok, rate_limit_usage: 0.5 },
     });
     expect(first.status()).toBe(200);
@@ -128,7 +129,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
     expect(Number.isInteger(firstBody.data.rate_limit_remaining)).toBe(true);
     expect(Math.abs((await ledgerRemaining(KEYS.ok)) - (before - 0.5))).toBeLessThan(1e-9);
 
-    const second = await request.post('/v1/auth', {
+    const second = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.ok, auth_device: DEVICES.ok, rate_limit_usage: 0.5 },
     });
     expect(second.status()).toBe(200);
@@ -137,7 +138,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
 
   test('omitted rate_limit_usage consumes 1.0', async ({ request }) => {
     const before = await ledgerRemaining(KEYS.omitted);
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.omitted, auth_device: DEVICES.omitted },
     });
     expect(res.status()).toBe(200);
@@ -146,7 +147,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
 
   test('rate_limit_usage = 0 is coerced to 1.0', async ({ request }) => {
     const before = await ledgerRemaining(KEYS.zero);
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.zero, auth_device: DEVICES.zero, rate_limit_usage: 0 },
     });
     expect(res.status()).toBe(200);
@@ -155,7 +156,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
 
   test('negative rate_limit_usage is coerced to 1.0', async ({ request }) => {
     const before = await ledgerRemaining(KEYS.negative);
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.negative, auth_device: DEVICES.negative, rate_limit_usage: -3.5 },
     });
     expect(res.status()).toBe(200);
@@ -165,7 +166,7 @@ test.describe('POST /v1/auth — fractional usage, integer envelope', () => {
   test('exhausted quota returns 429 with bilingual envelope and no decrement', async ({
     request,
   }) => {
-    const res = await request.post('/v1/auth', {
+    const res = await request.post(AUTH_PATH, {
       data: { auth_key: KEYS.exhausted, auth_device: DEVICES.exhausted, rate_limit_usage: 1.0 },
     });
     expect(res.status()).toBe(429);

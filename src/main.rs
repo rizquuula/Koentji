@@ -39,12 +39,9 @@ async fn main() -> std::io::Result<()> {
     }
 
     use actix_files::Files;
-    use actix_session::config::{CookieContentSecurity, PersistentSession};
-    use actix_session::storage::CookieSessionStore;
-    use actix_session::SessionMiddleware;
-    use actix_web::cookie::time::Duration;
-    use actix_web::cookie::Key;
     use actix_web::*;
+    use cookie::Key;
+    use koentji::admin_session::AdminSessionMiddleware;
     use koentji::app::*;
     use leptos::config::get_configuration;
     use leptos::prelude::*;
@@ -301,18 +298,7 @@ async fn main() -> std::io::Result<()> {
                 SwaggerUi::new("/docs/{_:.*}")
                     .url("/api-docs/openapi.json", ApiDoc::openapi()),
             )
-            .wrap(
-                SessionMiddleware::builder(CookieSessionStore::default(), cookie_key.clone())
-                    .cookie_name("koentjilab_session".to_string())
-                    .cookie_http_only(true)
-                    .cookie_secure(cookie_secure)
-                    .cookie_same_site(actix_web::cookie::SameSite::Lax)
-                    .cookie_content_security(CookieContentSecurity::Private)
-                    .session_lifecycle(
-                        PersistentSession::default().session_ttl(Duration::hours(24)),
-                    )
-                    .build(),
-            )
+            .wrap(AdminSessionMiddleware::new(cookie_key.clone(), cookie_secure))
             // AccessLog sits above Session so every request — including
             // auth-failed ones — produces a line. Actix runs wraps in
             // reverse order (last `.wrap` runs first on request), so

@@ -22,21 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      # `cargo audit` compares Cargo.lock against the RustSec advisory
-      # database. A failure doesn't block a merge by itself (the
-      # signal is advisory in the startup sense — informs the next
-      # patch release) but we want it red and visible on every PR.
+      # Scan the complete lockfile without advisory ignores. The stable
+      # Leptos 0.8 integration currently retains actix-files 0.6.10 and its
+      # Windows-only RUSTSEC-2026-0443 finding. Keep that full-scan failure
+      # visible; platform applicability does not make the lockfile audit clean.
       - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998  # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          # RUSTSEC-2023-0071: rsa crate Marvin timing attack — no patched
-          # version available yet (upstream migration to constant-time is
-          # in flight). We don't expose RSA over a network-observable
-          # sidechannel, so accept the advisory until a patch lands.
-          # RUSTSEC-2026-0258: h2 unbounded empty DATA frames — low-severity
-          # client-side DoS. No patched 0.3.x exists (fix is h2 0.4.16+);
-          # clearing it requires the hyper 1.x / h2 0.4 stack upgrade.
-          ignore: RUSTSEC-2023-0071,RUSTSEC-2026-0258
 
   docker:
     name: docker build

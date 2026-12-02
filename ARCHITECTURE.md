@@ -207,6 +207,18 @@ Login request
 
 Session cookie `Secure` attribute is driven by `COOKIE_SECURE` (default `true`; e2e sets `false` so Playwright's plain-HTTP driver keeps its session).
 
+`admin_session::AdminSessionMiddleware` stores the admin session through
+`cookie` 0.18.3's authenticated private cookie jar. It replaces the old
+`actix-session` dependency while retaining the `koentjilab_session` name and
+JSON session payload. The cookie is `HttpOnly`, `SameSite=Lax`, scoped to `/`,
+and has a 24-hour browser `Max-Age` refreshed on writes rather than reads.
+Invalid, duplicate, or oversized cookie input does not authenticate a session;
+serialization failures fail closed. This remains stateless cookie storage:
+logout removes the browser cookie but cannot revoke a copied cookie, and
+browser `Max-Age` does not establish a server-enforced session lifetime.
+Server-side revocation, session lifetime, individual actor identity, and MFA
+remain separate control-plane work.
+
 ---
 
 ## 8 · Data model
@@ -266,7 +278,7 @@ The `/analytics` admin page reads aggregated data from ClickHouse via Leptos ser
 - **Requests-per-second timeseries** — bucket width depends on range: 1 m (24 h), 15 m (7 d), 1 h (30 d).
 - **Allow vs. deny totals** — counts per decision over the selected range.
 
-Charts are rendered as SVG strings in the server function and sent to the client as raw HTML. The page follows the same `Resource` + range signal pattern as the dashboard. Admin session gate reuses the `actix-session` `username` check.
+Charts are rendered as SVG strings in the server function and sent to the client as raw HTML. The page follows the same `Resource` + range signal pattern as the dashboard. Admin session gate reuses the `admin_session::Session` `username` check.
 
 ---
 

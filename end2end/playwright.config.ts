@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'node:path';
-import { BASE_URL, REPO_ROOT, SERVER_ENV, STORAGE_STATE_PATH } from './fixtures/env';
+import { BASE_URL, EXTERNAL_SERVER, REPO_ROOT, SERVER_ENV, STORAGE_STATE_PATH } from './fixtures/env';
 
 export default defineConfig({
   testDir: './tests',
@@ -63,7 +63,7 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
+  webServer: EXTERNAL_SERVER ? undefined : {
     command: 'cargo leptos serve',
     cwd: REPO_ROOT,
     url: BASE_URL,
