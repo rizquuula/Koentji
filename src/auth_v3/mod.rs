@@ -331,13 +331,35 @@ impl V3Server {
             let verifier = self.verifier(credential);
             // Raw-key lookup exists solely as a controlled legacy bridge.
             // Recovery can locate the durable verifier after a retry cleanup.
-            let rows = sqlx::query_as::<_, License>(LICENSE_BY_CREDENTIAL)
-                .bind(credential)
-                .bind(verifier)
-                .bind(&self.pepper_version)
-                .bind(&request.legacy_device)
-                .fetch_all(&mut *tx)
-                .await?;
+            // A legacy first claim may replace the old '-' mapping after
+            // enrollment. The original registered key pair can locate that
+            // same row for a pending activation retry or same-key recovery.
+            // Other explicit device mappings retain their exact semantics.
+            let registered = if request.legacy_device.as_deref() == Some("-") {
+                let encryption_thumbprint =
+                    crypto::thumbprint(request.encryption_jwk.as_ref().ok_or(V3Error::Invalid)?)?;
+                sqlx::query_as::<_, License>(LICENSE_BY_REGISTERED_KEYS)
+                    .bind(credential)
+                    .bind(&verifier)
+                    .bind(&self.pepper_version)
+                    .bind(&signing_thumbprint)
+                    .bind(encryption_thumbprint)
+                    .fetch_all(&mut *tx)
+                    .await?
+            } else {
+                Vec::new()
+            };
+            let rows = if registered.is_empty() {
+                sqlx::query_as::<_, License>(LICENSE_BY_CREDENTIAL)
+                    .bind(credential)
+                    .bind(&verifier)
+                    .bind(&self.pepper_version)
+                    .bind(&request.legacy_device)
+                    .fetch_all(&mut *tx)
+                    .await?
+            } else {
+                registered
+            };
             if rows.len() != 1 {
                 return Err(if rows.is_empty() {
                     V3Error::Unauthorized
@@ -490,7 +512,7 @@ impl V3Server {
             )
         } else {
             if installation.is_none() {
-                sqlx::query("INSERT INTO auth_v3_license_state(license_id,public_id,credential_verifier,verifier_version) VALUES($1,$2,$3,$4) ON CONFLICT(license_id) DO NOTHING")
+                sqlx::query("INSERT INTO auth_v3_license_state(license_id,public_id,credential_verifier,verifier_version,protocol_floor) VALUES($1,$2,$3,$4,1) ON CONFLICT(license_id) DO NOTHING")
                     .bind(license.id).bind(&public_id).bind(self.verifier(request.license_key.as_deref().ok_or(V3Error::Invalid)?)).bind(&self.pepper_version).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO auth_v3_installations(id,license_id,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint) VALUES($1,$2,$3,$4,$5,$6)")
                     .bind(&installation_id).bind(license.id).bind(signing).bind(&recipient).bind(&signing_thumbprint).bind(&encryption_thumbprint).execute(&mut *tx).await?;
@@ -565,6 +587,11 @@ const LICENSE_BY_ID: &str =
 const LICENSE_BY_CREDENTIAL:&str="SELECT ak.id,ak.subscription,ak.expired_at,ak.deleted_at FROM authentication_keys ak
     WHERE (ak.key=$1 OR EXISTS(SELECT 1 FROM auth_v3_license_state s WHERE s.license_id=ak.id AND s.credential_verifier=$2 AND s.verifier_version=$3))
       AND ($4::text IS NULL OR ak.device_id=$4) ORDER BY ak.id LIMIT 2 FOR UPDATE OF ak";
+const LICENSE_BY_REGISTERED_KEYS:&str="SELECT ak.id,ak.subscription,ak.expired_at,ak.deleted_at FROM authentication_keys ak
+    WHERE (ak.key=$1 OR EXISTS(SELECT 1 FROM auth_v3_license_state s WHERE s.license_id=ak.id AND s.credential_verifier=$2 AND s.verifier_version=$3))
+      AND EXISTS(SELECT 1 FROM auth_v3_installations i WHERE i.license_id=ak.id AND i.revoked_at IS NULL
+                 AND i.signing_thumbprint=$4 AND i.encryption_thumbprint=$5)
+    ORDER BY ak.id LIMIT 2 FOR UPDATE OF ak";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -102,20 +102,6 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         };
         let mut current = row.into_aggregate().map_err(domain_to_backend)?;
 
-        let protocol_floor: Option<i16> = sqlx::query_scalar(
-            "SELECT protocol_floor FROM auth_v3_license_state WHERE license_id = $1",
-        )
-        .bind(current.id.value())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(backend)?;
-        if protocol_floor.is_some_and(|floor| floor >= 3) {
-            tx.commit().await.map_err(backend)?;
-            return Ok(ConsumeOutcome::Denied {
-                reason: DenialReason::UnknownKey,
-            });
-        }
-
         // Read the clock after acquiring the lock: time spent waiting for
         // another writer must not let a now-expired key authorize. The
         // supplied time may advance tests/callers, but never move DB time back.
@@ -163,9 +149,9 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
     ) -> Result<Option<IssuedKey>, RepositoryError> {
         let backend = |e: sqlx::Error| RepositoryError::Backend(e.to_string());
 
-        // Serialize binding with v3 activation as well as admin lifecycle
-        // writes. A legacy first-use request must never replace or reset
-        // an installation enrolled concurrently through the v3 path.
+        // Serialize first binding with v3 enrollment and admin lifecycle
+        // writes. Initial legacy adoption preserves the installation keys;
+        // a later device reassignment still retires the v3 installation.
         let mut tx = self.pool.begin().await.map_err(backend)?;
         let unclaimed: Option<i32> = sqlx::query_scalar(
             "SELECT id FROM authentication_keys WHERE key = $1 AND device_id = '-' FOR UPDATE",
@@ -175,17 +161,12 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         .await
         .map_err(backend)?;
         if let Some(id) = unclaimed {
-            let protocol_floor: Option<i16> = sqlx::query_scalar(
-                "SELECT protocol_floor FROM auth_v3_license_state WHERE license_id = $1",
+            sqlx::query(
+                "SELECT set_config('koentji.security_operation', 'legacy_initial_claim', true)",
             )
-            .bind(id)
-            .fetch_optional(&mut *tx)
+            .execute(&mut *tx)
             .await
             .map_err(backend)?;
-            if protocol_floor.is_some_and(|floor| floor >= 3) {
-                tx.commit().await.map_err(backend)?;
-                return Ok(None);
-            }
             sqlx::query(
                 "UPDATE authentication_keys
                  SET device_id = $2, updated_by = 'license-claim', updated_at = NOW()

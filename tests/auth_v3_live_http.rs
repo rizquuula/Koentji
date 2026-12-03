@@ -206,9 +206,33 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
         assert_eq!(status, 200);
         let body: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["data"]["key"], legacy.key);
-        let body = json!({"auth_key":enrolled.key,"auth_device":"-"}).to_string();
-        assert_eq!(http(port, path, Some(&body)).await.unwrap().0, 401);
+        // The first legacy call adopts the enrolled sentinel. The second
+        // alias uses that same row without replacing its v3 identity.
+        let body=json!({"auth_key":enrolled.key,"auth_device":"live-adopted-device","rate_limit_usage":0.5}).to_string();
+        let (status, body) = http(port, path, Some(&body)).await.unwrap();
+        assert_eq!(status, 200, "{path}: {body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["data"]["key"], enrolled.key);
+        assert_eq!(body["data"]["device"], "live-adopted-device");
     }
+    let legacy_state: (String, f64) = sqlx::query_as(
+        "SELECT device_id,rate_limit_remaining FROM authentication_keys WHERE id=$1",
+    )
+    .bind(enrolled.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_state, ("live-adopted-device".to_string(), 5999.0));
+    let retired: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT revoked_at FROM auth_v3_installations WHERE id=$1")
+            .bind(installation)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        retired.is_none(),
+        "initial legacy adoption must preserve active v3 enrollment"
+    );
     let proof = challenge(port, &manifest, "auth").await;
     let claims = json!({"v":3,"product":PRODUCT,"aud":"koentji","operation":"auth","method":"POST","path":"/v3/auth",
         "request_id":nonce(),"client_nonce":proof["client_nonce"],"challenge_id":proof["challenge_id"],"installation_id":installation});
@@ -220,6 +244,16 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
     assert!(lease["exp"].as_i64().unwrap() - lease["iat"].as_i64().unwrap() <= 300);
     let retry = http(port, "/v3/auth", Some(&auth)).await.unwrap();
     assert_eq!(retry, (200, token));
+    let remaining: f64 =
+        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
+            .bind(enrolled.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        remaining, 5999.0,
+        "v3 renewal and retry do not consume legacy quota"
+    );
     sqlx::query("UPDATE authentication_keys SET deleted_at=clock_timestamp(),deleted_by='live-test' WHERE id=$1")
         .bind(enrolled.id).execute(&pool).await.unwrap();
     let proof = challenge(port, &manifest, "auth").await;
@@ -234,6 +268,20 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
         open(&manifest, &encryption, &token, DENIAL_TYPE)["reason"],
         "revoked"
     );
+    for path in ["/v1/auth", "/v2/auth"] {
+        let body = json!({"auth_key":enrolled.key,"auth_device":"live-adopted-device"}).to_string();
+        assert_eq!(
+            http(port, path, Some(&body)).await.unwrap().0,
+            401,
+            "revocation applies to all protocols"
+        );
+    }
+    // Restore eligibility before checking the disabled-v3 startup fence.
+    sqlx::query("UPDATE authentication_keys SET deleted_at=NULL,deleted_by=NULL WHERE id=$1")
+        .bind(enrolled.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     trial.child.kill().unwrap();
     trial.child.wait().unwrap();
     // A new trial root must not replace the database's pinned identity,
@@ -264,7 +312,19 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
     ready(&mut trial.child, port).await;
     assert_eq!(http(port, "/v3/keys", None).await.unwrap().0, 503);
     for path in ["/v1/auth", "/v2/auth"] {
-        let body = json!({"auth_key":legacy.key,"auth_device":legacy.device_id}).to_string();
-        assert_eq!(http(port, path, Some(&body)).await.unwrap().0, 200);
+        for (key, device) in [
+            (&legacy.key, legacy.device_id.as_str()),
+            (&enrolled.key, "live-adopted-device"),
+        ] {
+            let body = json!({"auth_key":key,"auth_device":device}).to_string();
+            let (status, body) = http(port, path, Some(&body)).await.unwrap();
+            assert_eq!(
+                status, 200,
+                "disabled v3 must leave every eligible legacy row usable: {body}"
+            );
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["data"]["key"], *key);
+            assert_eq!(body["data"]["device"], device);
+        }
     }
 }

@@ -113,7 +113,7 @@ Both routes use the same adapter and preserve the legacy success envelope and bi
 HTTP adapter: parse input and normalize usage
   -> AuthenticateApiKey
   -> repository transaction: lock current authentication_keys row
-       -> reject an enrolled v3-only license unit
+       -> retain legacy access after v3 enrollment
        -> read current database time after acquiring the lock
        -> IssuedKey::authorize: revocation, expiry, then quota
        -> update quota and commit, or return a typed denial
@@ -132,9 +132,9 @@ An unknown pair may bind an admin-issued unclaimed row (`device_id='-'`). Bindin
 
 ## 5 · Authorization and quota ordering
 
-The primary database transaction locks the matching license row before checking policy and updating quota. Lifecycle UPDATEs acquire the same lock, so authorization serialized after a committed revoke or expiry change cannot approve using old state. The same transaction checks the per-license v3 protocol floor. It returns typed unknown/revoked/expired/quota denials instead of interpreting every failed update as 429.
+The primary database transaction locks the matching license row before checking policy and updating quota. Lifecycle UPDATEs acquire the same lock, so authorization serialized after a committed revoke or expiry change cannot approve using old state. V3 enrollment preserves legacy authentication on the same eligible bound row. The transaction returns typed unknown/revoked/expired/quota denials instead of interpreting every failed update as 429.
 
-The original `consume_rate_limit` helper delegates to this repository path and retains its older two-outcome interface for compatibility. It cannot bypass revocation, expiry, or the v3 protocol floor.
+The original `consume_rate_limit` helper delegates to this repository path and retains its older two-outcome interface for compatibility. It cannot bypass revocation, expiry, or business quota checks.
 
 `tests/auth_revocation_consistency.rs` exercises the HTTP handler with three independent pools and caches, policy restoration, stale snapshot reinsertion, reassignment, and a verified database lock wait. `tests/postgres_issued_key_repository.rs` covers concurrent consumers and first-use binding.
 
@@ -420,4 +420,4 @@ Three layers, each with a job the others can't do.
 
 The additive v3 server, request contracts, experimental-provider limitations, and API test instructions are described in [Auth v3 server](docs/auth-v3-server.md). The strict cryptographic profile and bidirectional interoperability fixture instructions are in [Auth v3 cryptography](docs/auth-v3-crypto-profile.md).
 
-Only an explicit v3 enrollment raises the selected license unit's protocol floor. Existing non-enrolled units continue to use v1/v2. No addon or customer migration occurs as a side effect of adding these server routes. Runtime v3 configuration is opt-in and must fail closed when unavailable.
+V3 enrollment adds a registered installation without disabling v1/v2 on the same eligible bound row. Migration 010 sets the retained compatibility floor metadata to 1 and preserves existing identities, epochs, verifiers and replay results. A marked legacy first claim of an unclaimed sentinel preserves v3 keys; an ordinary operator reassignment still retires the installation. Installation reset affects v3 only; revoke the license row to disable all protocols. Legacy credential authentication remains an accepted path by policy. No addon or customer migration occurs as a side effect of adding these server routes. Runtime v3 configuration is opt-in and must fail closed when unavailable.

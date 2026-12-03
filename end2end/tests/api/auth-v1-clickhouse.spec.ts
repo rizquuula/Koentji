@@ -27,8 +27,10 @@ test.describe('POST /v1/auth — ClickHouse auth_events emit', () => {
   let startedAt: number;
   // Unknown identities are deliberately grouped, so use distinct test costs
   // to correlate each denied request without storing the submitted key.
-  const deniedUsage = 1 + Math.random();
-  const unknownUsage = 2 + Math.random();
+  // Binary fractions with short decimal encodings survive JSON parsing and
+  // ClickHouse's exact numeric predicate without a one-ULP rounding mismatch.
+  const deniedUsage = 1 + (1 + Math.floor(Math.random() * 255)) / 256;
+  const unknownUsage = 2 + (1 + Math.floor(Math.random() * 255)) / 256;
 
   test.beforeAll(async () => {
     startedAt = Date.now();

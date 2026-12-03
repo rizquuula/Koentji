@@ -572,7 +572,7 @@ async fn committed_revocation_expiry_reassignment_and_signer_failure_fail_closed
 }
 
 #[actix_web::test]
-async fn duplicate_credentials_require_exact_license_mapping_and_legacy_floor_is_per_unit() {
+async fn duplicate_credentials_keep_exact_v3_mapping_and_same_row_legacy_access() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
     let server = server(&pool, provider.clone()).await;
@@ -588,67 +588,82 @@ async fn duplicate_credentials_require_exact_license_mapping_and_legacy_floor_is
         .insert(&pool)
         .await;
     let ch = challenge(server.clone(), &provider, "activate").await;
-    let payload = activation(&client, &ch, &one.key, None, "activate");
+    let ambiguous = activation(&client, &ch, &one.key, None, "activate");
     assert_eq!(
         request(
             Some(server.clone()),
             "/v3/activate",
-            Some(client.envelope(&provider, &payload, ACTIVATION_TYPE))
+            Some(client.envelope(&provider, &ambiguous, ACTIVATION_TYPE))
         )
         .await
         .0,
         409
     );
     let payload = activation(&client, &ch, &one.key, Some("one"), "activate");
-    assert_eq!(
-        request(
-            Some(server),
-            "/v3/activate",
-            Some(client.envelope(&provider, &payload, ACTIVATION_TYPE))
-        )
-        .await
-        .0,
-        200
-    );
-    use koentji::domain::authentication::{
-        AuthKey, ConsumeOutcome, DeviceId, IssuedKeyRepository, RateLimitUsage,
-    };
-    let repo = koentji::infrastructure::postgres::PostgresIssuedKeyRepository::new(pool.clone());
-    let migrated = repo
-        .consume_quota(
-            &AuthKey::parse(&one.key).unwrap(),
-            &DeviceId::parse("one").unwrap(),
-            RateLimitUsage::literal(1.0),
-            Utc::now(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        matches!(migrated, ConsumeOutcome::Denied { .. }),
-        "migrated unit must reject legacy"
-    );
-    let unmigrated = repo
-        .consume_quota(
-            &AuthKey::parse(&two.key).unwrap(),
-            &DeviceId::parse("two").unwrap(),
-            RateLimitUsage::literal(1.0),
-            Utc::now(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        matches!(unmigrated, ConsumeOutcome::Allowed { .. }),
-        "other legacy unit remains available"
-    );
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    let receipt = client.open(&provider, &response, ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
     for path in ["/v1/auth", "/v2/auth"] {
-        assert_eq!(legacy_request(&pool, path, &one.key, "one").await.0, 401);
-        let (status, body) = legacy_request(&pool, path, &two.key, "two").await;
-        assert_eq!(status, 200);
-        assert_eq!(body["status"], "success");
-        assert_eq!(body["data"]["key"], two.key);
-        assert_eq!(body["data"]["device"], "two");
-        assert!(body["data"]["rate_limit_remaining"].is_i64());
+        for row in [&one, &two] {
+            let (status, body) = legacy_request(&pool, path, &row.key, &row.device_id).await;
+            assert_eq!(status, 200, "{path}: {body}");
+            assert_eq!(body["status"], "success");
+            assert_eq!(body["data"]["key"], row.key);
+            assert_eq!(body["data"]["device"], row.device_id);
+            assert!(body["data"]["rate_limit_remaining"].is_i64());
+        }
+        assert_eq!(
+            legacy_request(&pool, path, &one.key, "unregistered-device")
+                .await
+                .0,
+            401
+        );
     }
+    let before: Vec<(i32, f64)> = sqlx::query_as(
+        "SELECT id,rate_limit_remaining FROM authentication_keys WHERE key=$1 ORDER BY id",
+    )
+    .bind(&one.key)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before, vec![(one.id, 5999.0), (two.id, 5999.0)]);
+    let ch = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&ch, installation);
+    let (status, response) = request(
+        Some(server),
+        "/v3/auth",
+        Some(client.envelope(&provider, &payload, AUTH_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(
+        client.open(&provider, &response, LEASE_TYPE)["installation_id"],
+        installation
+    );
+    let after: Vec<(i32, f64)> = sqlx::query_as(
+        "SELECT id,rate_limit_remaining FROM authentication_keys WHERE key=$1 ORDER BY id",
+    )
+    .bind(&one.key)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        after, before,
+        "v3 renewal cannot consume either legacy quota"
+    );
+    let mapping:(i32,i16)=sqlx::query_as("SELECT i.license_id,s.protocol_floor FROM auth_v3_installations i JOIN auth_v3_license_state s ON s.license_id=i.license_id WHERE i.id=$1")
+        .bind(installation).fetch_one(&pool).await.unwrap();
+    assert_eq!(
+        mapping,
+        (one.id, 1),
+        "v3 identity is bound to one exact row without disabling legacy"
+    );
 }
 
 #[actix_web::test]
@@ -693,7 +708,7 @@ async fn disabled_service_parser_limits_and_expired_challenges_are_rejected() {
 }
 
 #[actix_web::test]
-async fn operator_reset_preserves_floor_and_identity_then_allows_new_keys() {
+async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_keys() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
     let server = server(&pool, provider.clone()).await;
@@ -708,6 +723,15 @@ async fn operator_reset_preserves_floor_and_identity_then_allows_new_keys() {
         .reset_installation(license_id, "test-operator")
         .await
         .unwrap());
+    for path in ["/v1/auth", "/v2/auth"] {
+        assert_eq!(
+            legacy_request(&pool, path, builder.key_string(), builder.device_id())
+                .await
+                .0,
+            200,
+            "v3 installation reset must not revoke eligible legacy authentication"
+        );
+    }
     let ch = challenge(server.clone(), &provider, "recover").await;
     let payload = activation(
         &old,
@@ -843,7 +867,7 @@ async fn operator_reset_preserves_floor_and_identity_then_allows_new_keys() {
             .fetch_all(&pool)
             .await
             .unwrap();
-    assert_eq!(floors, vec![3]);
+    assert_eq!(floors, vec![1]);
     let active: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth_v3_installations WHERE license_id=$1 AND revoked_at IS NULL",
     )
@@ -1002,5 +1026,648 @@ async fn encoded_v3_bodies_are_rejected_before_payload_decompression() {
             .to_request();
         let res = test::call_service(&app, req).await;
         assert_eq!(res.status().as_u16(), 415);
+    }
+}
+
+async fn renewed_claims(
+    server: Arc<V3Server>,
+    provider: &FixtureProvider,
+    client: &Client,
+    installation: &str,
+) -> (u16, Value) {
+    let proof = challenge(server.clone(), provider, "auth").await;
+    let payload = auth_payload(&proof, installation);
+    let (status, response) = request(
+        Some(server),
+        "/v3/auth",
+        Some(client.envelope(provider, &payload, AUTH_TYPE)),
+    )
+    .await;
+    let typ = match status {
+        200 => LEASE_TYPE,
+        401 => DENIAL_TYPE,
+        _ => panic!("unexpected v3 renewal response {status}: {response}"),
+    };
+    (status, client.open(provider, &response, typ))
+}
+
+#[actix_web::test]
+async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let client = Client::new();
+    let row = common::a_key()
+        .with_subscription("basic")
+        .with_rate_limit(3.0)
+        .insert(&pool)
+        .await;
+    let proof = challenge(server.clone(), &provider, "activate").await;
+    let payload = activation(&client, &proof, &row.key, Some(&row.device_id), "activate");
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    let receipt = client.open(&provider, &response, ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        assert_eq!(
+            legacy_request(&pool, path, &row.key, &row.device_id)
+                .await
+                .0,
+            200
+        );
+        let (status, body) = legacy_request(&pool, path, &row.key, "wrong-device").await;
+        assert_eq!(status, 401);
+        assert_eq!(
+            body["error"]["en"],
+            "Authentication key invalid or not exists in our system."
+        );
+    }
+    let remaining: f64 =
+        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
+            .bind(row.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        remaining, 2.0,
+        "only the two valid legacy requests consume half a unit each"
+    );
+    let (status, lease) = renewed_claims(server.clone(), &provider, &client, installation).await;
+    assert_eq!(status, 200);
+    assert_eq!(lease["installation_id"], installation);
+
+    // Coexistence cannot authorize v3 using another installation's proof.
+    let proof = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&proof, installation);
+    let attacker = Client::new();
+    let victim_kid = crypto::thumbprint(&client.signing_public()).unwrap();
+    let forged = crypto::sign_jws(&payload, &attacker.signing, AUTH_TYPE, &victim_kid).unwrap();
+    let forged = crypto::encrypt_jwe(
+        &forged,
+        &provider.encryption_public(),
+        REQUEST_ENVELOPE_TYPE,
+        "server-enc",
+    )
+    .unwrap();
+    assert_eq!(
+        request(Some(server.clone()), "/v3/auth", Some(forged))
+            .await
+            .0,
+        400
+    );
+    let consumed: Option<String> =
+        sqlx::query_scalar("SELECT consumed_request FROM auth_v3_challenges WHERE id=$1")
+            .bind(proof["challenge_id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        consumed.is_none(),
+        "invalid proof cannot consume the legitimate challenge"
+    );
+    assert_eq!(
+        request(
+            Some(server.clone()),
+            "/v3/auth",
+            Some(client.envelope(&provider, &payload, AUTH_TYPE))
+        )
+        .await
+        .0,
+        200
+    );
+
+    sqlx::query("UPDATE authentication_keys SET deleted_at=statement_timestamp(),deleted_by='coexistence-test' WHERE id=$1")
+        .bind(row.id).execute(&pool).await.unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        let (status, body) = legacy_request(&pool, path, &row.key, &row.device_id).await;
+        assert_eq!(status, 401);
+        assert!(body["error"]["en"]
+            .as_str()
+            .unwrap()
+            .contains("already revoked"));
+    }
+    let (status, denial) = renewed_claims(server.clone(), &provider, &client, installation).await;
+    assert_eq!(status, 401);
+    assert_eq!(denial["reason"], "revoked");
+
+    sqlx::query(
+        "UPDATE authentication_keys SET deleted_at=NULL,deleted_by=NULL,expired_at=$2 WHERE id=$1",
+    )
+    .bind(row.id)
+    .bind(Utc::now() - Duration::seconds(1))
+    .execute(&pool)
+    .await
+    .unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        let (status, body) = legacy_request(&pool, path, &row.key, &row.device_id).await;
+        assert_eq!(status, 401);
+        assert!(body["error"]["en"].as_str().unwrap().contains("expired"));
+    }
+    let (status, denial) = renewed_claims(server.clone(), &provider, &client, installation).await;
+    assert_eq!(status, 401);
+    assert_eq!(denial["reason"], "expired");
+
+    sqlx::query("UPDATE authentication_keys SET expired_at=NULL,rate_limit_remaining=0,rate_limit_updated_at=statement_timestamp() WHERE id=$1")
+        .bind(row.id).execute(&pool).await.unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        let (status, body) = legacy_request(&pool, path, &row.key, &row.device_id).await;
+        assert_eq!(status, 429);
+        assert!(body["error"]["en"]
+            .as_str()
+            .unwrap()
+            .contains("Rate limit exceeded"));
+    }
+    assert_eq!(
+        renewed_claims(server, &provider, &client, installation)
+            .await
+            .0,
+        200,
+        "v3 validation remains separate from legacy transaction quota"
+    );
+    let remaining: f64 =
+        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
+            .bind(row.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        remaining, 0.0,
+        "denials and v3 validation cannot spend or refill legacy quota"
+    );
+}
+
+#[actix_web::test]
+async fn initial_legacy_claim_preserves_v3_but_admin_reassignment_retires_it() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let client = Client::new();
+    let row = common::a_key()
+        .with_subscription("basic")
+        .with_device("-")
+        .with_rate_limit(10.0)
+        .insert(&pool)
+        .await;
+    let proof = challenge(server.clone(), &provider, "activate").await;
+    let payload = activation(&client, &proof, &row.key, None, "activate");
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    let receipt = client.open(&provider, &response, ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        let (status, body) = legacy_request(&pool, path, &row.key, "adopted-device").await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(body["data"]["device"], "adopted-device");
+    }
+    let state: (String, f64) = sqlx::query_as(
+        "SELECT device_id,rate_limit_remaining FROM authentication_keys WHERE id=$1",
+    )
+    .bind(row.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, ("adopted-device".to_string(), 9.0));
+    let retired: Option<chrono::DateTime<Utc>> =
+        sqlx::query_scalar("SELECT revoked_at FROM auth_v3_installations WHERE id=$1")
+            .bind(installation)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        retired.is_none(),
+        "initial claim preserves the active v3 identity"
+    );
+    let (status, lease) = renewed_claims(server.clone(), &provider, &client, installation).await;
+    assert_eq!(status, 200);
+    assert_eq!(lease["installation_id"], installation);
+    assert!(
+        lease["authorization_epoch"].as_i64().unwrap()
+            > receipt["authorization_epoch"].as_i64().unwrap()
+    );
+
+    use koentji::domain::authentication::{DeviceId, IssuedKeyId, IssuedKeyRepository};
+    let repo = koentji::infrastructure::postgres::PostgresIssuedKeyRepository::new(pool.clone());
+    repo.reassign_device(
+        IssuedKeyId::new(row.id),
+        &DeviceId::parse("operator-device").unwrap(),
+        "test-operator",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    for path in ["/v1/auth", "/v2/auth"] {
+        assert_eq!(
+            legacy_request(&pool, path, &row.key, "adopted-device")
+                .await
+                .0,
+            401
+        );
+        assert_eq!(
+            legacy_request(&pool, path, &row.key, "operator-device")
+                .await
+                .0,
+            200
+        );
+    }
+    let (status, denial) = renewed_claims(server, &provider, &client, installation).await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        denial["reason"], "installation_revoked",
+        "the initial-claim exception must not cover ordinary admin reassignments"
+    );
+    let remaining: f64 =
+        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
+            .bind(row.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 8.0);
+}
+
+#[actix_web::test]
+async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let client = Client::new();
+    let other_client = Client::new();
+    let row = common::a_key()
+        .with_key("pending-shared-credential")
+        .with_device("-")
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    let other = common::a_key()
+        .with_key(&row.key)
+        .with_device("other-real-device")
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    // A different active identity using the same credential must remain
+    // independent when the pending sentinel mapping becomes stale.
+    let proof = challenge(server.clone(), &provider, "activate").await;
+    let other_payload = activation(
+        &other_client,
+        &proof,
+        &other.key,
+        Some(&other.device_id),
+        "activate",
+    );
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(other_client.envelope(&provider, &other_payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    let other_receipt = other_client.open(&provider, &response, ENROLLMENT_TYPE);
+    let proof = challenge(server.clone(), &provider, "activate").await;
+    let pending = activation(&client, &proof, &row.key, Some("-"), "activate");
+    let pending_envelope = client.envelope(&provider, &pending, ACTIVATION_TYPE);
+    let (status, original) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(pending_envelope.clone()),
+    )
+    .await;
+    assert_eq!(status, 200, "{original}");
+    let receipt = client.open(&provider, &original, ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    assert_ne!(receipt["installation_id"], other_receipt["installation_id"]);
+    assert_ne!(receipt["license_id"], other_receipt["license_id"]);
+    assert_eq!(
+        legacy_request(&pool, "/v1/auth", &row.key, "adopted-pending-device")
+            .await
+            .0,
+        200
+    );
+    let retry = request(Some(server.clone()), "/v3/activate", Some(pending_envelope)).await;
+    assert_eq!(
+        retry,
+        (200, original),
+        "an exact pending retry must keep its original ciphertext and expiry after adoption"
+    );
+
+    for remove_results in [false, true] {
+        if remove_results {
+            sqlx::query("DELETE FROM auth_v3_results WHERE license_id=$1")
+                .bind(row.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let proof = challenge(server.clone(), &provider, "recover").await;
+        let recovery = activation(&client, &proof, &row.key, Some("-"), "recover");
+        let (status, response) = request(
+            Some(server.clone()),
+            "/v3/activate",
+            Some(client.envelope(&provider, &recovery, ACTIVATION_TYPE)),
+        )
+        .await;
+        assert_eq!(status, 200, "{response}");
+        let recovered = client.open(&provider, &response, RECEIPT_TYPE);
+        assert_eq!(recovered["installation_id"], receipt["installation_id"]);
+        assert_eq!(recovered["license_id"], receipt["license_id"]);
+        assert_eq!(recovered["requires_auth"], true);
+        assert!(
+            recovered.get("lease").is_none(),
+            "identity recovery cannot extend a lease"
+        );
+    }
+    let (status, lease) = renewed_claims(server.clone(), &provider, &client, installation).await;
+    assert_eq!(status, 200);
+    assert_eq!(lease["installation_id"], installation);
+    // Explicit real-device mappings still select that exact unit rather
+    // than using the stale-sentinel recovery exception for another row.
+    let proof = challenge(server.clone(), &provider, "recover").await;
+    let wrong_mapping = activation(&client, &proof, &row.key, Some(&other.device_id), "recover");
+    let (status, response) = request(
+        Some(server),
+        "/v3/activate",
+        Some(client.envelope(&provider, &wrong_mapping, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        client.open(&provider, &response, DENIAL_TYPE)["reason"],
+        "binding_mismatch"
+    );
+    let rows:Vec<(i32,String,f64)>=sqlx::query_as("SELECT id,device_id,rate_limit_remaining FROM authentication_keys WHERE key=$1 ORDER BY id")
+        .bind(&row.key).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (row.id, "adopted-pending-device".into(), 5999.5),
+            (other.id, "other-real-device".into(), 6000.0)
+        ]
+    );
+    let active:Vec<(i32,String)>=sqlx::query_as("SELECT license_id,id FROM auth_v3_installations WHERE license_id IN($1,$2) AND revoked_at IS NULL ORDER BY license_id")
+        .bind(row.id).bind(other.id).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        active,
+        vec![
+            (row.id, installation.to_string()),
+            (
+                other.id,
+                other_receipt["installation_id"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            )
+        ]
+    );
+}
+
+async fn enrolled_sentinel(
+    pool: &sqlx::PgPool,
+    server: Arc<V3Server>,
+    provider: &FixtureProvider,
+    client: &Client,
+) -> (koentji::models::AuthenticationKey, Value) {
+    let row = common::a_key()
+        .with_device("-")
+        .with_subscription("basic")
+        .insert(pool)
+        .await;
+    let proof = challenge(server.clone(), provider, "activate").await;
+    let payload = activation(client, &proof, &row.key, Some("-"), "activate");
+    let (status, response) = request(
+        Some(server),
+        "/v3/activate",
+        Some(client.envelope(provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+    (row, client.open(provider, &response, ENROLLMENT_TYPE))
+}
+
+#[actix_web::test]
+async fn initial_claim_marker_is_local_and_unmarked_admin_sentinel_updates_retire_v3() {
+    use sqlx::ConnectOptions;
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let claimed_client = Client::new();
+    let (claimed, receipt) =
+        enrolled_sentinel(&pool, server.clone(), &provider, &claimed_client).await;
+    let single = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*pool.connect_options()).clone())
+        .await
+        .unwrap();
+    let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&single)
+        .await
+        .unwrap();
+    assert_eq!(
+        legacy_request(&single, "/v1/auth", &claimed.key, "claimed-through-legacy")
+            .await
+            .0,
+        200
+    );
+    let (marker, after_backend): (Option<String>, i32) = sqlx::query_as(
+        "SELECT current_setting('koentji.security_operation',true),pg_backend_pid()",
+    )
+    .fetch_one(&single)
+    .await
+    .unwrap();
+    assert_eq!(
+        backend, after_backend,
+        "the marker check must reuse the claim connection"
+    );
+    assert!(
+        marker.as_deref().unwrap_or_default().is_empty(),
+        "the initial-claim marker must reset at commit"
+    );
+    assert_eq!(
+        renewed_claims(
+            server.clone(),
+            &provider,
+            &claimed_client,
+            receipt["installation_id"].as_str().unwrap()
+        )
+        .await
+        .0,
+        200
+    );
+
+    let fresh_client = Client::new();
+    let (fresh_row, fresh_receipt) =
+        enrolled_sentinel(&pool, server.clone(), &provider, &fresh_client).await;
+    let mut fresh = pool.connect_options().connect().await.unwrap();
+    let absent: Option<String> =
+        sqlx::query_scalar("SELECT current_setting('koentji.security_operation',true)")
+            .fetch_one(&mut fresh)
+            .await
+            .unwrap();
+    assert!(
+        absent.is_none(),
+        "a fresh connection must exercise the absent-marker trigger branch"
+    );
+    sqlx::query("UPDATE authentication_keys SET device_id='fresh-admin-device',updated_by='test-operator' WHERE id=$1")
+        .bind(fresh_row.id).execute(&mut fresh).await.unwrap();
+    let (status, denial) = renewed_claims(
+        server.clone(),
+        &provider,
+        &fresh_client,
+        fresh_receipt["installation_id"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        denial["reason"], "installation_revoked",
+        "an unmarked admin sentinel update must retire v3 even when the GUC is NULL"
+    );
+
+    let reused_client = Client::new();
+    let (reused_row, reused_receipt) =
+        enrolled_sentinel(&pool, server.clone(), &provider, &reused_client).await;
+    // This is the same pooled backend that performed the legitimate claim.
+    // Its empty transaction-local marker must not exempt a later admin edit.
+    sqlx::query("UPDATE authentication_keys SET device_id='pooled-admin-device',updated_by='test-operator' WHERE id=$1")
+        .bind(reused_row.id).execute(&single).await.unwrap();
+    let reused_backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&single)
+        .await
+        .unwrap();
+    assert_eq!(backend, reused_backend);
+    let (status, denial) = renewed_claims(
+        server,
+        &provider,
+        &reused_client,
+        reused_receipt["installation_id"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        denial["reason"], "installation_revoked",
+        "a completed claim must not exempt later edits on the reused connection"
+    );
+    single.close().await;
+}
+
+#[actix_web::test]
+async fn stale_sentinel_recovery_rejects_ambiguous_registered_key_pairs() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let client = Client::new();
+    let one = common::a_key()
+        .with_key("shared-credential-and-proof")
+        .with_device("real-device-one")
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    let two = common::a_key()
+        .with_key(&one.key)
+        .with_device("real-device-two")
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    let mut receipts = Vec::new();
+    for row in [&one, &two] {
+        let proof = challenge(server.clone(), &provider, "activate").await;
+        let payload = activation(&client, &proof, &row.key, Some(&row.device_id), "activate");
+        let (status, response) = request(
+            Some(server.clone()),
+            "/v3/activate",
+            Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+        )
+        .await;
+        assert_eq!(status, 200, "{response}");
+        receipts.push(client.open(&provider, &response, ENROLLMENT_TYPE));
+    }
+    assert_ne!(
+        receipts[0]["installation_id"],
+        receipts[1]["installation_id"]
+    );
+    assert_ne!(receipts[0]["license_id"], receipts[1]["license_id"]);
+    let before: Vec<(i32, String, Option<chrono::DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT license_id,id,revoked_at FROM auth_v3_installations ORDER BY license_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|(_, _, revoked)| revoked.is_none()));
+    let state_before:Vec<(i32,String,i64,i16)>=sqlx::query_as("SELECT license_id,public_id,authorization_epoch,protocol_floor FROM auth_v3_license_state ORDER BY license_id")
+        .fetch_all(&pool).await.unwrap();
+    let results_before: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_v3_results")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(results_before, 2);
+
+    let proof = challenge(server.clone(), &provider, "recover").await;
+    let ambiguous = activation(&client, &proof, &one.key, Some("-"), "recover");
+    let (status, _) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(client.envelope(&provider, &ambiguous, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(
+        status, 409,
+        "a shared registered pair cannot resolve a stale sentinel to one license unit"
+    );
+    let consumed: Option<String> =
+        sqlx::query_scalar("SELECT consumed_request FROM auth_v3_challenges WHERE id=$1")
+            .bind(proof["challenge_id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        consumed.is_none(),
+        "ambiguity must not consume a legitimate challenge"
+    );
+    let after: Vec<(i32, String, Option<chrono::DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT license_id,id,revoked_at FROM auth_v3_installations ORDER BY license_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        after, before,
+        "ambiguous recovery cannot merge or change active slots"
+    );
+    let state_after:Vec<(i32,String,i64,i16)>=sqlx::query_as("SELECT license_id,public_id,authorization_epoch,protocol_floor FROM auth_v3_license_state ORDER BY license_id")
+        .fetch_all(&pool).await.unwrap();
+    assert_eq!(state_after, state_before);
+    let results_after: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_v3_results")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        results_after, results_before,
+        "ambiguity cannot mint or persist a result"
+    );
+
+    for (row, receipt) in [(&one, &receipts[0]), (&two, &receipts[1])] {
+        let proof = challenge(server.clone(), &provider, "recover").await;
+        let exact = activation(&client, &proof, &row.key, Some(&row.device_id), "recover");
+        let (status, response) = request(
+            Some(server.clone()),
+            "/v3/activate",
+            Some(client.envelope(&provider, &exact, ACTIVATION_TYPE)),
+        )
+        .await;
+        assert_eq!(
+            status, 200,
+            "explicit real-device mappings must retain their exact unit: {response}"
+        );
+        let recovered = client.open(&provider, &response, RECEIPT_TYPE);
+        assert_eq!(recovered["installation_id"], receipt["installation_id"]);
+        assert_eq!(recovered["license_id"], receipt["license_id"]);
+        assert!(recovered.get("lease").is_none());
     }
 }

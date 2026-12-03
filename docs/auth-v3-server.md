@@ -1,6 +1,13 @@
 # Auth v3 server trial
 
-This branch adds an isolated v3 protocol alongside the existing authentication API. It is a server candidate for end-to-end testing before addon migration. The legacy `/v1/auth` contract and `/v2/auth` compatibility alias continue to serve license units that have not enrolled in v3.
+This branch adds an isolated v3 protocol alongside the existing authentication API. It is a server candidate for end-to-end testing before addon migration. Under the coexistence policy updated on 3 December 2026, the same eligible bound license row can authenticate through `/v1/auth`, the `/v2/auth` compatibility alias, and v3 after enrollment.
+
+V3 enrollment does not disable legacy credential access. Installation proof,
+signed challenges, encrypted leases, and replay controls remain mandatory on
+the v3 path; they are not requirements for every authorization of that license
+because v1/v2 still accept its raw credential and device binding. Clients choose
+their protocol explicitly; a failed v3 call does not introduce an automatic
+fallback to a legacy endpoint.
 
 V3 routes are installed even when the provider is unconfigured; they return 503 until the application explicitly injects a `V3Server`. Runtime provider configuration is described in the crypto profile. No customer enrollment, addon migration, deployment, or historical credential cleanup runs automatically.
 
@@ -50,11 +57,28 @@ An activation request's signed payload is:
 
 `legacy_device` is internal compatibility mapping, never an additional user credential. It is optional when the credential identifies exactly one existing row. A credential shared by several device rows requires exact device mapping; the server rejects ambiguity rather than merging allowances. The signing and encryption keys must be separate valid public P-256 keys. The inner JWS uses the installation signing key's RFC 7638 thumbprint as `kid`. Its `typ` is `koentji-v3-activate+jws`; the enclosing JWE uses `koentji-v3-request+jwe` and the encryption key ID selected by the trusted challenge.
 
-Enrollment atomically binds the public keys, records a peppered HMAC-SHA-256 verifier, raises the selected license row's protocol floor to 3, consumes the challenge, and persists the exact encrypted response and a durable security event. That selected row then rejects v1/v2 authentication. Other rows using the same credential remain on their original protocol until explicitly enrolled. No new license is created by activation. Generic updates to the raw credential of an enrolled row are rejected atomically: rotating a v3 credential also requires its provider-owned peppered verifier to change in a reviewed v3 control-plane transaction. This trial does not expose that rotation workflow.
+Enrollment atomically binds the public keys, records a peppered HMAC-SHA-256 verifier, consumes the challenge, and persists the exact encrypted response and a durable security event. The selected row remains available through v1/v2 with their normal device-binding, revocation, expiry, and business-quota checks. Other rows sharing the credential remain independent; no rows or device allowances are merged, and no new license is created by activation. Forward migration 010 sets the compatibility metadata `protocol_floor` to 1 while retaining existing installation identities, epochs, and credential verifiers. This replaces the earlier v3-exclusive policy.
+
+Generic updates to the raw credential of an enrolled row remain rejected
+atomically: rotating a v3 credential also requires its provider-owned peppered
+verifier to change in a reviewed v3 control-plane transaction. This trial does
+not expose that rotation workflow.
+
+An enrolled row whose legacy device is still the unclaimed `-` sentinel may
+adopt its first real device through v1/v2 without retiring its v3 keys or
+installation. Explicit operator device reassignment remains a different
+operation and retires the active v3 installation.
 
 A renewal uses the same context fields with `operation: "auth"`, `path: "/v3/auth"`, and `installation_id`. It must omit `license_key`, `legacy_device`, and both JWKs. Its inner type is `koentji-v3-auth+jws`. The registered installation key verifies the proof; a supplied new key cannot replace it.
 
 Recovery uses `/v3/activate`, `operation: "recover"`, a fresh challenge, the original signing/encryption public keys, and the original credential for lookup. Both keys must match the active durable enrollment. Recovery returns the same identity with `requires_auth: true` and no lease. It cannot create another slot, undo an operator reset, or reopen an expired lease.
+
+If a pending activation retry or recovery still carries `legacy_device: "-"`
+after the first legacy call has bound a real device, lookup may resolve only a
+unique existing active enrollment using the valid credential and both original
+registered key thumbprints. That compatibility lookup cannot create another
+slot or replace keys. Other explicit real-device mappings retain their normal
+exact matching behavior.
 
 ## Responses and expiry
 
@@ -75,15 +99,29 @@ Early parse, decryption, unknown-identity, or invalid-proof errors are generic J
 
 ## Consistency and retries
 
-All pods use shared primary PostgreSQL state. Authorization locks the existing license row, security metadata, installation, and challenge in that order. Admin policy updates take the same license-row lock and advance the security epoch. Credential or device reassignment also retires the old installation. Every operation persists its immutable encrypted result and security event in the authorization transaction; no success is returned before commit.
+All pods use shared primary PostgreSQL state. Authorization locks the existing license row, security metadata, installation, and challenge in that order. Admin policy updates take the same license-row lock and advance the security epoch. Explicit operator device reassignment retires the old installation. Every operation persists its immutable encrypted result and security event in the authorization transaction; no success is returned before commit.
 
-Once any unit enrolls, rollback must retain authoritative v3 protocol-floor checks. A pre-v3 binary is not a safe rollback target for that database; never lower the floor or restore legacy access to recover availability.
+Rollback must preserve the current coexistence policy, enrolled identities,
+credential verifiers, epochs, revocations, and the distinction between a first
+legacy sentinel claim and an explicit operator reassignment. Apply the forward
+compatibility migration rather than deleting enrollment state or restoring an
+older database. Legacy access is an intentional server policy, not an automatic
+client downgrade after a failed v3 request.
+
+Initial-claim coexistence needs coordinated upgrade ordering. Old pods do not
+write the new transaction-local first-claim marker. After migration 010 enables
+floor 1, an old pod can serve a legacy sentinel claim that the new database
+trigger treats as an explicit reassignment, retiring the v3 installation.
+Upgrade the participating instances together during maintenance, or use a
+separately reviewed staged rollout that handles this mixed-version interval,
+before relying on first-claim preservation. No production deployment or live
+database migration has been performed as part of this worktree change.
 
 Exact retries are scoped by license row and request ID. A SHA-256 hash covers the exact inner signed JWS bytes, including its signature, operation, keys, and context. Exact retries return the original ciphertext and deadline for ten minutes; reusing the ID with different signed bytes conflicts. Retrying an expired lease does not extend it. A replay after result cleanup cannot reuse the consumed challenge; same-key recovery uses a fresh challenge.
 
 Provider operations have a two-second timeout within the transaction. Database lock timeout is two seconds and statement timeout is five seconds. Provider, database, audit, or commit failures roll back enrollment, challenge consumption, and immutable results. The best-effort ClickHouse analytics pipeline is separate from the durable security log.
 
-`V3Server::reset_installation(license_id, actor)` is an operator integration point, not a public HTTP route. An authenticated control plane must call it. It locks the license/security state, retires active installations, advances the epoch, and records a durable actor event without lowering the protocol floor or deleting old identities. A later one-key activation must enroll fresh signing and encryption keys. Neither proposed key may reuse any retired key from that license, including reuse in the other cryptographic role; retired identities cannot recover, re-enroll, or authorize. Already committed offline leases retain their original expiry.
+`V3Server::reset_installation(license_id, actor)` is an operator integration point, not a public HTTP route. An authenticated control plane must call it. It locks the license/security state, retires active v3 installations, advances the epoch, and records a durable actor event without deleting old identities. A later one-key v3 activation must enroll fresh signing and encryption keys. Neither proposed key may reuse any retired key from that license, including reuse in the other cryptographic role; retired identities cannot recover, re-enroll, or authorize through v3. The reset targets v3 installation access only; eligible v1/v2 credential access remains available. Revoke the license row to disable authorization through every protocol. Already committed offline v3 leases retain their original expiry.
 
 ## Bounded public state
 
@@ -93,7 +131,7 @@ The trial uses the connection peer IP and never trusts arbitrary forwarding head
 
 ## Verification and production gates
 
-`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. It covers signed bootstrap; activation, renewal, and recovery; no business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; per-unit protocol floors; operator reset; strict parsing; shared limits and capacity.
+`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; no v3 business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. Verification of the updated coexistence policy is in progress; see the validation record for actual results.
 
 The trial profile currently fixes the product and audience to `retailplay-addon`. Define explicit product identifiers and capability mapping before migrating other addons.
 
@@ -203,9 +241,10 @@ finding from this Linux applicability assessment.
 
 The remaining warnings identify unmaintained `chrono` 0.4.45 and `paste` 1.0.15.
 They remain visible and are not described as fixed. Rust, v1/v2 API, v3 Go
-consumer, admin/browser, and packaged-image regressions passed; exact results
-and remaining limits are recorded in [the validation record](auth-v3-validation.md),
-separately from historical server-trial evidence.
+consumer, admin/browser, and packaged-image regressions passed at `5559dc7`
+before the coexistence policy changed. Verification of the new same-row
+v1/v2/v3 behavior is in progress. The stages and their actual results are
+separated in [the validation record](auth-v3-validation.md).
 
 V3 continues to reject HTTP `Content-Encoding` with 415 before its body
 extractor; compact encrypted JOSE needs no HTTP compression. This protocol guard

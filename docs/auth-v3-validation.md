@@ -1,16 +1,87 @@
 # Auth v3 server trial validation
 
-Validation record: 3 December 2026 (Asia/Jakarta; runs completed on 2 December UTC). Original source baseline: `07f65c7c217a`.
+Validation record updated: 3 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
 Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
 `/Users/rizquuula/Playground/Koentji`.
 
 This evidence covers the Koentji server trial. Addon migration and production
-rollout remain separate work. V1 and the v2 compatibility alias continue to
-serve non-enrolled license units; an explicitly enrolled unit remains v3-only.
+rollout remain separate work. The policy updated on 3 December 2026 keeps the
+same eligible bound row available through v1, the v2 compatibility alias, and
+v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
+comparison reference at `b18f622`, are historical rather than the current policy.
 
-## Current dependency remediation
+## Current coexistence policy: verified
+
+V3 enrollment preserves legacy credential access. Legacy calls still enforce
+device binding, license revocation, expiry, and business quota. V3 requests
+retain their JOSE proof, challenge, replay, provider, and lease controls, but
+installation proof is not a requirement for every authorization of the license
+while its raw credential remains accepted by v1/v2. Clients do not automatically
+downgrade after a failed v3 call.
+
+Forward migration 010 changes the compatibility metadata `protocol_floor` to 1
+without removing identities, epochs, or verifiers. A first legacy claim of an
+enrolled `-` sentinel preserves its v3 installation and keys; an explicit
+operator device reassignment still retires the v3 installation. An operator
+installation reset affects v3 only; license-row revocation disables every
+protocol. The existing raw-credential rotation guard remains in force.
+
+A pending activation retry or recovery with the old `legacy_device: "-"` may
+resolve only a unique active enrollment, using the valid credential and both
+original registered key thumbprints. It cannot add a slot or replace keys;
+explicit real-device mappings keep their existing matching rules.
+
+| Updated-policy check | Result |
+| --- | --- |
+| Forward migration preserves existing v3 state while enabling the same row on v1/v2 | Passed: upgrade from the actual pre-010 schema with enrolled data, three concurrent migration runners, unchanged identities/verifiers/epochs/installations/challenges/immutable results, floor 1/default 1, and intact quota |
+| V1/v2 quota, device binding, revocation, and expiry checks after v3 enrollment | Passed through real Actix routes and the actual server process; quota decrements remain exact and wrong device/revoked/expired rows remain denied |
+| V3 renewal/proof/replay/provider controls with legacy access retained | Passed: strict proof, replay, challenge, provider/audit rollback, and 100 concurrent exact requests across three service objects. The independent Go consumer also passed against the rebuilt image |
+| First legacy sentinel claim preserves v3 identity; explicit reassignment retires it | Passed: first claim advances epoch and retains active keys; marker resets on the same pooled connection; unmarked admin changes retire v3 with both an absent and empty marker |
+| Pending activation retry/recovery resolves a stale sentinel only to the original unique active binding | Passed before/after result cleanup with shared credentials and distinct installations; ambiguous shared registered key pairs return 409 without consuming the challenge or changing state |
+| V3-only operator reset and license-row revocation across all protocols | Passed: reset retains eligible legacy access and permanently retires old v3 keys; license revocation rejects all protocols |
+| Complete Rust, HTTP/browser, formatting, and lint regressions for the policy update | 319 full-suite Rust tests passed, zero failures, one otherwise ignored ClickHouse smoke explicitly run and passed. Current packaged API suites passed 37/37 on each legacy route with retries disabled, including actual Chromium admin login. Rust 1.91 fmt/Clippy, TypeScript, release Docker build and comparison/plan Chromium+WebKit desktop/mobile checks passed |
+
+The previous passing runs below remain historical; the checks above were run
+against the updated coexistence implementation. The new v3 route suite contains
+16 tests, including five added state-transition/negative cases.
+
+The current local image is `koentji:coexistence-candidate`, image ID
+`sha256:57580f4b216914f45f4dde37aac4da7b56115fcc846944a8b1c863f8a770d068`;
+its build records image configuration
+`sha256:303e620efb8a2fb00c580d1d21809709ed2b0288db5211512e3d334088805d23`.
+The non-root runtime applied migration010 and became healthy. One synthetic
+bound row completed this exact sequence: v1/v2 success (remaining 999/998),
+independent Go v3 activation/renewal/exact retry, then v1/v2 success
+(remaining 997/996). V3 retained one active installation and floor 1; it did not
+debit business quota. Sampled fixture credentials were absent from captured logs.
+
+During the API run, an arbitrary random fractional telemetry cost rounded by
+one Float64 step during JSON parsing and failed the test's exact correlation
+predicate. The fixture now uses short, exactly representable binary fractions;
+assertions and timeouts are unchanged, and both complete endpoint suites passed.
+Current evidence is saved under ignored `.plans/coexistence-*.log`.
+The temporary app/browser/ClickHouse containers, dedicated packaged-test database,
+private configuration/key volume, and browser session state were removed after
+verification. The existing
+96-case full application browser run remains the historical 5559dc7 result;
+this update reran the API suites' real browser login and the changed reference
+HTML/plan in both browser engines.
+
+Rollout is also a separate requirement: old pods lack the first-claim marker,
+so after migration 010 enables floor 1 their legacy sentinel claims can retire
+v3 installations through the updated trigger. Coordinated upgrade/maintenance,
+or a separately designed safe staged rollout, is required before relying on
+initial-claim coexistence. This worktree change has not deployed to production
+or applied migration 010 to a live database.
+
+## Dependency remediation evidence at `5559dc7`
+
+This stage completed before the coexistence policy changed. It validated the
+previous per-row v3-exclusive behavior. Its dependency graph and recorded audit
+results remain relevant, but its protocol-floor assertions must not be used as
+evidence that enrolled rows now work through every version.
 
 Stable Leptos 0.8 and the Rust 1.91 builder are retained; `Cargo.toml` now
 explicitly declares Rust 1.91. The resolved lockfile includes Actix Web 4.20.0,
@@ -18,7 +89,7 @@ Actix HTTP 3.22.2, `cookie` 0.18.3, Utoipa 6.0.0, vendored Swagger UI 10.0.2,
 ZIP 9.9.0, and zstd 0.14.5 / zstd-safe 8.4.0 / zstd-sys 2.2.0. The replaced
 `actix-session` dependency and optional older cookie/HTTP2 paths are absent.
 The application-owned admin session uses the maintained cookie private jar;
-its encrypted-cookie compatibility and real login/logout behavior passed the current regression checks.
+its encrypted-cookie compatibility and real login/logout behavior passed that stage's regression checks.
 
 SQLx stays on 0.8.6, with PostgreSQL runtime/derives and direct PostgreSQL
 chrono, UUID, and JSON codec features. This removes unused MySQL, SQLite,
@@ -26,7 +97,7 @@ chrono, UUID, and JSON codec features. This removes unused MySQL, SQLite,
 h2 audit ignores are removed. The full audit remains enabled without platform
 filtering or new exceptions.
 
-| Current check | Result |
+| Recorded check at `5559dc7` | Result |
 | --- | --- |
 | Full RustSec lockfile scan without ignores | **Failed: one vulnerability and two unmaintained warnings**, from `.plans/dependency-audit-resolved.json` |
 | Linux-target audit diagnostic, without ignores | `cargo audit --no-fetch --target-os linux --json` exited 0 with zero vulnerabilities and two warnings; this filtered diagnostic does not replace the failing full inventory scan |
@@ -65,7 +136,7 @@ ClickHouse 25.8.33.6, synthetic credentials, and separate temporary v3 keys.
 The temporary app/browser/ClickHouse containers, dedicated fixture database,
 private-key files/volume, and browser session state were removed after testing.
 
-Current local evidence is saved under ignored `.plans/dependency-*.log` and
+Dependency-remediation evidence is saved under ignored `.plans/dependency-*.log` and
 `.plans/dependency-audit-*.json`. Regression setup corrected two pre-existing
 ClickHouse helper defects: missing URL credentials/database in the Rust smoke
 client and same-name string aliases affecting numeric predicates in the
@@ -92,8 +163,9 @@ and loopback so clipboard APIs receive a trusted local context.
 | Independent Go consumer against packaged image | Passed: trusted bootstrap, protected activation/enrollment, credential-free renewal, and byte-identical persisted retry |
 | Historical RustSec audit | Failed with 35 findings after the two inherited RSA/h2 exceptions; matched the original baseline lockfile at that time |
 
-These historical checks predate the dependency and admin-session changes above. They do
-not establish that the remediated graph has passed regression verification.
+These historical checks predate the dependency and admin-session changes above
+and verified the earlier v3-exclusive policy. Neither historical stage proves
+the new same-row coexistence behavior.
 The earlier complete Rust suite ran after the emulated image build finished. Running
 its timed stress checks while the cross-platform compiler competed for local
 resources produced fail-closed 503 responses; timeouts were not relaxed.
@@ -136,9 +208,10 @@ explicitly retained `actix-files` finding described above. CI shows the full
 result, with no RSA/h2 ignores and no new advisory suppression. The two
 unmaintained warnings also remain visible.
 
-Current verification adds 170 passing Playwright cases (37 per legacy route plus
+The dependency-remediation stage recorded 170 passing Playwright cases (37 per legacy route plus
 96 UI cases) and explicitly executes the otherwise ignored ClickHouse smoke
-test. The original 306-pass record remains historical. The root npm lockfile is
+test. Those runs predate the new coexistence requirement and do not prove it.
+The original 306-pass record also remains historical. The root npm lockfile is
 unchanged; four npm notices from the earlier image build are outside this Rust
 advisory remediation. The separate E2E npm installation currently audits clean.
 
