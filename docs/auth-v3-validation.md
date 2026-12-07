@@ -1,4 +1,4 @@
-# Auth v3 server trial validation
+# Auth v3 validation and deployment record
 
 Validation record updated: 7 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
@@ -6,13 +6,94 @@ Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
 `/Users/rizquuula/Playground/Koentji`.
 
-This evidence covers the Koentji server trial. Addon migration and production
-rollout remain separate work. The policy updated on 3 December 2026 keeps the
+This evidence covers the Koentji server implementation and its production
+foundation deployment. V3 issuance activation and addon migration remain
+separate work. Historical sections below retain the results and limits of each
+earlier milestone. The policy updated on 3 December 2026 keeps the
 same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
 
-## OpenBao provider verification: 7 December 2026
+## Production foundation deployed: 7 December 2026
+
+Release `v0.3.0`, source `957878541cf996dbcbae4b8c62ad40c0bb300802`, is deployed
+with three Ready replicas, one per node. The
+[source Test workflow](https://github.com/rizquuula/Koentji/actions/runs/47832002716)
+and [Release workflow](https://github.com/rizquuula/Koentji/actions/runs/47832045043)
+passed. The release publishes only to the existing private package
+`ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji`; the publicly pullable historical
+canonical package is unused by the deployed release. Both the app Deployment
+and backup CronJob require namespace pull Secret `ghcr-regcred`.
+
+The published Linux/amd64 artifact is identified by:
+
+- Index: `sha256:8e0a3fbd0fa1907c23073b52dd44cdb24336c10ef1fc1068e2e7ea8742e3c9e0`.
+- Deployed child: `sha256:b3eab0265a0e36ce26077f1bdf48534213a60126589a76494fa3d3f192ae7076`.
+- Configuration: `sha256:e76fc97e391dd95f6948cdbb2a743b543d791c561bc1dba3ed99465722a12176`.
+
+Authenticated child pulls succeeded. Anonymous manifest requests and the
+correctly scoped anonymous token request were denied with 401. The actual
+published image ran as UID 1001 and returned `0.3.0` from `/version`.
+
+| Release and deployment check | Observed result |
+| --- | --- |
+| Published-image v1/v2 APIs with real disposable ClickHouse | 37/37 passed on each route |
+| Published-image browser regression | 47 authenticated Chromium, 31 guest/authentication Chromium, and 18 WebKit smoke cases passed: 96/96 total |
+| Published-image TypeScript and disabled-v3 checks | `tsc --noEmit` passed; all four v3 routes returned 503 with provider/issuance disabled |
+| Fresh managed PostgreSQL 18 backup and isolated restore | Passed: gzip integrity, original owner/grants, application-role migrations 007–011, unchanged existing license rows, and synthetic authorization/audit writes |
+| Guard-aware rollback on restored schema 011 | Published private `rollback-4d4d4c2` became ready and passed v1/v2, wrong-device and exact-quota checks with v3 disabled |
+| Live rollout and legacy authorization | Three Ready replicas, one per node; live synthetic v1/v2 quota, wrong-device, revoked and expired cases passed |
+| Post-rollout HTTPS availability probe | 102/102 requests using the Go user agent returned 200 |
+| OpenBao foundation and runtime identity | Three voters, TLS and Kubernetes auth established; independent TokenReview and ES256 signing passed with one follower sealed; the same ServiceAccount name in the wrong namespace returned 403; manual unseal recovered all three voters |
+| OpenBao bootstrap-root retirement | Revoked bootstrap root returned 403 while scoped operator access continued |
+| R2 snapshot and fenced recovery | An earlier encrypted bootstrap snapshot passed the fenced restore; a fresh encrypted R2 snapshot after root revocation was verified, without claiming it was the restored copy |
+
+All 170 published-image Playwright cases passed without retries, flakes or
+skips, using disposable PostgreSQL 18.6 and real ClickHouse. Independent Go also
+verified the existing Rust JOSE vector. This published-image run used disabled
+v3; the real TLS OpenBao packaged protocol evidence below belongs to the prior
+candidate with unchanged provider wire code. It does not establish an enabled
+production v3 application flow. All regression containers, databases, cookies
+and raw browser reports were removed.
+
+The rollback tag preserves the previously tested artifact without changing
+`latest`: index `sha256:81b01e1d24031adca1d035fc615cfdfb2e6737915e3b57a8059453f0438d794e`,
+Linux/amd64 child
+`sha256:2057b77c8f0e19820dc31f25d643feedea96e8491e6dafbdfdbfa23fcf747ab2`.
+It contains the runtime-binding and coexistence guards; the historical
+`v0.2.18` release remains unsuitable as a complete v1/v2 fallback.
+
+A separate Python-user-agent HTTPS probe received Cloudflare 403 responses.
+That edge-policy response is not a valid measure of origin availability and
+is excluded from the 102/102 availability result.
+
+Migration 011 is applied. Production has zero v3 license-state rows,
+installations and manifest-registry rows. Epoch-1 ciphertext/public v3
+configuration is published, while `AUTH_V3_PROVIDER=disabled` and
+`AUTH_V3_ISSUANCE_ENABLED=false` remain explicit. The production OpenBao and R2
+checks establish the foundation and a fenced recovery exercise, not completed
+v3 activation. Manifest-renewal operation and recovery-material custody remain
+pending. The protected restored authority was isolated and was not used by
+application/browser tests. No addon migration has begun.
+
+The user explicitly skipped administrator MFA for this deployment and accepted
+use of the existing R2 credential. MFA is therefore not represented as a
+completed control or a pending deployment approval. The existing administrator
+session limitations remain recorded under Release limits. OpenBao signing
+stays inside Transit; the accepted wrapped-software exception still unwraps the
+separate decryption key and pepper into Koentji memory.
+
+Sanitized local release evidence: `.plans/release-v0.3.0-artifacts.json`,
+`.plans/release-v0.3.0-packaged-playwright-summary.json`,
+`.plans/release-v030-managed-backup-restore.json`,
+`.plans/release-v030-live-legacy.json` and
+`.plans/release-v030-go-http-health.json`; the excluded Python probe is recorded
+in `.plans/release-v030-http-rollout.json`. Operational state and recovery
+procedures are recorded in the infra repository's Koentji/OpenBao runbooks and
+dated cluster history; protected snapshot contents and credentials are excluded
+from this record.
+
+## Pre-deployment OpenBao provider verification: 7 December 2026
 
 The opt-in `openbao` provider is implemented. It preserves the secure-cookie
 posture, signs through a pinned non-exportable ES256 Transit key version, and
@@ -88,15 +169,17 @@ pre-activation and retired-key cases remained rejected. Isolated real TLS
 operator tests also verified revocation of bootstrap root, continued scoped
 operator access, cross-role rejection and idempotent repeated revocation.
 
-No production Kubernetes deployment, config publication, migration or v3
-activation has occurred. The user confirmed **three OpenBao voters with external
-S3 backups**, rather than adding Garage, and is evaluating Cloudflare R2. The
-actual bucket/endpoint and retention have not been configured. A read-only R2
-bucket-list request with existing Cloudflare access returned HTTP 403; this does
-not establish whether R2 is enabled. Dedicated R2 access details are required.
-Recovery-key
-custody, audit export/rotation, actual workload identity, restore/failover drills
-and the remaining security/client gates still require completion.
+At the end of this pre-deployment verification, no production Kubernetes
+deployment, config publication, migration or v3 activation had occurred. The
+user confirmed **three OpenBao voters with external S3 backups**, rather than
+adding Garage, and was evaluating Cloudflare R2. The actual bucket/endpoint and
+retention had not been configured. A read-only R2 bucket-list request with
+existing Cloudflare access returned HTTP 403; that did not establish whether R2
+was enabled. Dedicated R2 access details were requested at that stage.
+Recovery-key custody, audit export/rotation, actual workload identity,
+restore/failover drills and the remaining security/client gates were pending.
+The production foundation results above supersede the deployment, R2
+destination, workload identity and snapshot-restore status.
 
 Sanitized local evidence: `.plans/openbao-final-checks.log`,
 `.plans/openbao-server-e2e.json`,
@@ -105,12 +188,12 @@ Sanitized local evidence: `.plans/openbao-final-checks.log`,
 `.plans/openbao-dependency-audit-patched.json`. Fixture credentials and customer
 rows are not part of these evidence artifacts.
 
-## Production readiness safeguards: 7 December 2026
+## Pre-deployment readiness safeguards: 7 December 2026
 
-This milestone adds operational safeguards while the production key provider is
-being implemented. V3 is still disabled by default; the experimental file provider
-still refuses secure-cookie production mode. No production deployment, Secret
-change or live migration was performed.
+This historical milestone added operational safeguards while the production
+key provider was being implemented. V3 was disabled by default; the experimental
+file provider refused secure-cookie production mode. No production deployment,
+Secret change or live migration was performed during that milestone.
 
 - Startup validates the secure session configuration and a complete Argon2id v19
   administrator PHC, including decoded salt length and usable parameters, before
@@ -158,7 +241,7 @@ failure reproduction confirmed that the previous direct redirect could replace a
 same-day final backup with a failed dump. The updated script publishes atomically,
 preserves the prior file on failure, removes temporary files and skips retention.
 Its pinned private amd64 PostgreSQL client was executed and reports 18.6. These
-manifest changes have not been applied to production.
+manifest changes had not been applied at that preparation milestone.
 
 The user selected self-hosted OpenBao HA across three nodes and explicitly
 accepted **KMS-wrapped software decryption**. Online signing will remain inside
@@ -168,8 +251,8 @@ is the plan's software-key exception, not a non-exportability claim. Local OpenB
 ECDH derivation uses HKDF and is incompatible with the current JOSE Concat KDF.
 The provider therefore must not pretend that endpoint is a JOSE decrypt adapter.
 Provider implementation, complete TLS/auth/audit sizing and deployment gates
-were pending at that milestone. The later provider evidence is recorded above;
-deployment remains pending.
+were pending at that milestone. The later provider evidence and production
+foundation deployment are recorded above.
 
 Sanitized local evidence is under ignored `.plans/production-*.log`,
 `.plans/production-restore-rehearsal.json` and
@@ -210,7 +293,7 @@ The previous passing runs below remain historical; the checks above were run
 against the updated coexistence implementation. The new v3 route suite contains
 16 tests, including five added state-transition/negative cases.
 
-The current local image is `koentji:coexistence-candidate`, image ID
+The coexistence-stage local image was `koentji:coexistence-candidate`, image ID
 `sha256:57580f4b216914f45f4dde37aac4da7b56115fcc846944a8b1c863f8a770d068`;
 its build records image configuration
 `sha256:303e620efb8a2fb00c580d1d21809709ed2b0288db5211512e3d334088805d23`.
@@ -232,12 +315,13 @@ verification. The existing
 this update reran the API suites' real browser login and the changed reference
 HTML/plan in both browser engines.
 
-Rollout is also a separate requirement: old pods lack the first-claim marker,
-so after migration 010 enables floor 1 their legacy sentinel claims can retire
-v3 installations through the updated trigger. Coordinated upgrade/maintenance,
-or a separately designed safe staged rollout, is required before relying on
-initial-claim coexistence. This worktree change has not deployed to production
-or applied migration 010 to a live database.
+That stage identified a rollout requirement: pods predating the first-claim
+marker could retire v3 installations through the updated trigger after migration
+010 enabled floor 1. Coordinated upgrade/maintenance, or a separately designed
+safe staged rollout, was required before relying on initial-claim coexistence.
+At that milestone, the worktree change had not deployed to production or
+applied migration 010 to a live database. The later
+v0.3.0 deployment includes migrations 010 and 011.
 
 ## Dependency remediation evidence at `5559dc7`
 
@@ -379,13 +463,15 @@ unchanged; four npm notices from the earlier image build are outside this Rust
 advisory remediation. The separate E2E npm installation currently audits clean.
 
 Historical raw credentials and analytics labels were not rewritten or deleted.
-Production still requires a reviewed KMS/key lifecycle, real ingress source
-policy and measured limits, admin MFA/origin/reauthentication controls,
-operational reset authorization, encrypted internal transport where required,
-external restore fencing/reconciliation, rotation/recovery drills, and the later
-addon storage/lease enforcement work. Stateless admin cookies still do not
-provide server-side revocation of copied cookies or a server-enforced session
-lifetime.
+The production OpenBao/TLS/Kubernetes-auth and fenced snapshot-restore results
+are recorded above; v3 issuance remains disabled pending the manifest-renewal
+choice and recovery-material custody. These results do not establish every
+rotation/failover case, ingress source policy and measured limit, operator-reset
+authorization, or the later addon storage/lease enforcement. The user explicitly
+skipped administrator MFA for this deployment. Administrator origin and
+reauthentication controls are not claimed as newly completed. Stateless admin
+cookies still do not provide server-side revocation of copied cookies or a
+server-enforced session lifetime.
 
 The experimental file provider remains disabled by default and is refused in
 the production cookie posture. Its issuance fence and manifest pin apply at

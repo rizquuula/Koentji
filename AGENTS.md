@@ -7,11 +7,18 @@ The workspace crate is `koentji`.
 It runs on the RKE2 cluster in namespace `koentji` with 3 replicas, one pod per node.
 PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, service `main-rw`).
 
+Production runs `v0.3.0` at source `9578785`; v1/v2 remain supported.
+`AUTH_V3_PROVIDER=disabled` and `AUTH_V3_ISSUANCE_ENABLED=false` remain explicit
+pending the manifest-renewal decision and recovery-material custody. Published
+v3 configuration does not authorize enabling those flags. See
+`docs/auth-v3-validation.md` for evidence.
+
 ## Release pipeline (GHCR)
 
 - Release and deployment image: `ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji`
   (the existing private package). The historical `ghcr.io/rizquuula/koentji`
-  package is publicly pullable; new releases publish only to the private package.
+  package is publicly pullable and unused by the deployed release; new releases
+  publish only to the private package.
 - CI/CD: `.github/workflows/release.yml`. Push a git tag (`v*.*.*` style).
   GitHub Actions builds for `linux/amd64`, pushes `latest` plus the tag to the
   private package, and opens a GitHub Release.
@@ -35,10 +42,14 @@ PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, se
 
 - kube: manifests live in the `infra-control-panel` repo at `manifests/koentji/`.
   To deploy a new release, pin the private package's verified immutable digest
-  in the deployment manifest and apply the reviewed files. The prepared target
+  in the deployment manifest and apply the reviewed files. The deployed target
   uses the private package directly on all nodes; kube-b's legacy canonical-name
   rewrite remains compatible with historical references.
-  The cluster pulls this image without an imagePullSecret.
+  Namespace pull Secret `ghcr-regcred` is required by both the app Deployment
+  and backup CronJob; preserve their `imagePullSecrets` references. Node registry
+  configuration alone did not establish private-pull access on every node.
+  The deployed `v0.3.0` Linux/amd64 child is
+  `sha256:b3eab0265a0e36ce26077f1bdf48534213a60126589a76494fa3d3f192ae7076`.
 - docker: the image runs anywhere with Docker.
   Run `docker login ghcr.io` (account `rizquuula`), then
   `docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:<tag>`.
