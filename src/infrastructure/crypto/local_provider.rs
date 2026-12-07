@@ -62,6 +62,69 @@ pub struct Manifest {
     pub encryption_keys: Vec<ManifestKey>,
 }
 
+/// Verify the offline root and the exact shared manifest profile. Online
+/// providers and offline tooling use the same validation rules.
+pub fn validate_manifest(
+    root_kid: &str,
+    root_public_jwk: &Value,
+    token: &str,
+    minimum_epoch: i64,
+) -> Result<Manifest, CryptoError> {
+    let manifest: Manifest = serde_json::from_value(crypto::verify_jws(
+        token,
+        root_public_jwk,
+        MANIFEST_TYPE,
+        root_kid,
+    )?)
+    .map_err(|_| CryptoError)?;
+    let now = Utc::now().timestamp();
+    if manifest.v != 3
+        || manifest.iss != "koentji"
+        || manifest.product != PRODUCT
+        || manifest.epoch < 1
+        || minimum_epoch < 1
+        || manifest.epoch < minimum_epoch
+        || manifest.iat > now
+        || manifest.exp <= now
+        || manifest.exp <= manifest.iat
+        || manifest
+            .exp
+            .checked_sub(manifest.iat)
+            .is_none_or(|duration| duration > 86_400)
+        || manifest.signing_keys.is_empty()
+        || manifest.signing_keys.len() > 8
+        || manifest.encryption_keys.is_empty()
+        || manifest.encryption_keys.len() > 8
+    {
+        return Err(CryptoError);
+    }
+    let mut ids = HashSet::new();
+    let mut thumbs = HashSet::new();
+    thumbs.insert(crypto::thumbprint(root_public_jwk)?);
+    for entry in manifest
+        .signing_keys
+        .iter()
+        .chain(&manifest.encryption_keys)
+    {
+        if entry.kid.is_empty()
+            || entry.kid.len() > 128
+            || !entry
+                .kid
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-:".contains(&byte))
+            || entry.kid == root_kid
+            || !ids.insert(entry.kid.clone())
+            || !thumbs.insert(crypto::thumbprint(&entry.jwk)?)
+            || entry.not_before < manifest.iat
+            || entry.not_after > manifest.exp
+            || entry.not_after <= entry.not_before
+        {
+            return Err(CryptoError);
+        }
+    }
+    Ok(manifest)
+}
+
 pub struct ExperimentalFileProvider {
     manifest_token: String,
     manifest_epoch: i64,
@@ -81,59 +144,15 @@ impl ExperimentalFileProvider {
     pub fn from_bytes(raw: &[u8]) -> Result<(Self, [u8; 32], String), CryptoError> {
         let config: TrialConfig =
             serde_json::from_value(crypto::parse_strict_json(raw)?).map_err(|_| CryptoError)?;
-        let manifest: Manifest = serde_json::from_value(crypto::verify_jws(
-            &config.manifest,
-            &config.root_public_jwk,
-            MANIFEST_TYPE,
+        let manifest = validate_manifest(
             &config.root_kid,
-        )?)
-        .map_err(|_| CryptoError)?;
+            &config.root_public_jwk,
+            &config.manifest,
+            config.minimum_manifest_epoch,
+        )?;
         let now = Utc::now().timestamp();
-        if manifest.v != 3
-            || manifest.iss != "koentji"
-            || manifest.product != PRODUCT
-            || manifest.epoch < 1
-            || config.minimum_manifest_epoch < 1
-            || manifest.epoch < config.minimum_manifest_epoch
-            || manifest.iat > now
-            || manifest.exp <= now
-            || manifest.exp <= manifest.iat
-            || manifest
-                .exp
-                .checked_sub(manifest.iat)
-                .is_none_or(|duration| duration > 86_400)
-            || manifest.signing_keys.is_empty()
-            || manifest.signing_keys.len() > 8
-            || manifest.encryption_keys.is_empty()
-            || manifest.encryption_keys.len() > 8
-            || config.encryption_private_jwks.is_empty()
-            || config.encryption_private_jwks.len() > 8
-        {
+        if config.encryption_private_jwks.is_empty() || config.encryption_private_jwks.len() > 8 {
             return Err(CryptoError);
-        }
-        let mut ids = HashSet::new();
-        let mut thumbs = HashSet::new();
-        thumbs.insert(crypto::thumbprint(&config.root_public_jwk)?);
-        for entry in manifest
-            .signing_keys
-            .iter()
-            .chain(&manifest.encryption_keys)
-        {
-            if entry.kid.is_empty()
-                || entry.kid.len() > 128
-                || !entry
-                    .kid
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-:".contains(&b))
-                || entry.kid == config.root_kid
-                || !ids.insert(entry.kid.clone())
-                || !thumbs.insert(crypto::thumbprint(&entry.jwk)?)
-                || entry.not_before < manifest.iat
-                || entry.not_after > manifest.exp
-                || entry.not_after <= entry.not_before
-            {
-                return Err(CryptoError);
-            }
         }
         let signing_entry = manifest
             .signing_keys
@@ -254,7 +273,7 @@ impl ExperimentalFileProvider {
     }
 }
 
-fn private_key(value: &Value) -> Result<Jwk, CryptoError> {
+pub(crate) fn private_key(value: &Value) -> Result<Jwk, CryptoError> {
     let object = value.as_object().ok_or(CryptoError)?;
     if object.len() != 5
         || ["kty", "crv", "x", "y", "d"]
@@ -318,7 +337,7 @@ impl V3KeyProvider for ExperimentalFileProvider {
 }
 
 fn config_error() -> std::io::Error {
-    std::io::Error::other("Invalid experimental v3 configuration.")
+    std::io::Error::other("Invalid v3 provider configuration.")
 }
 
 /// Disabled by default. Invalid enabled configuration fails startup instead of
@@ -332,6 +351,35 @@ pub async fn from_environment(
         .as_str()
     {
         "disabled" => Ok(None),
+        "openbao" => {
+            match std::env::var("AUTH_V3_ISSUANCE_ENABLED").as_deref() {
+                Ok("true") => {}
+                Ok("false") | Err(_) => return Ok(None),
+                _ => return Err(config_error()),
+            }
+            let path = std::env::var("AUTH_V3_CONFIG_FILE").map_err(|_| config_error())?;
+            let raw = crypto::openbao_provider::read_bounded_file(
+                Path::new(&path),
+                crypto::MAX_ENVELOPE_BYTES,
+            )
+            .map_err(|_| config_error())?;
+            let (provider, pepper, version) = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                crypto::openbao_provider::OpenBaoProvider::from_bytes(&raw),
+            )
+            .await
+            .map_err(|_| config_error())?
+            .map_err(|_| config_error())?;
+            let binding = provider
+                .runtime_binding(&pepper, &version)
+                .map_err(|_| config_error())?;
+            let service = V3Server::new(pool.clone(), Arc::new(provider), pepper, version)
+                .and_then(|service| service.with_runtime_binding(binding.clone()))
+                .map_err(|_| config_error())?;
+            binding.promote(pool).await.map_err(|_| config_error())?;
+            tracing::info!("OpenBao-backed v3 signing and wrapped-software decryption enabled");
+            Ok(Some(Arc::new(service)))
+        }
         "experimental-file" => {
             if cookie_secure {
                 return Err(std::io::Error::other(

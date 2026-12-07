@@ -203,6 +203,17 @@ persisted response on an exact retry. No addon code or customer state was used.
 
 ## Local provider and production gates
 
+The implemented `openbao` provider keeps ES256 signing in Transit and uses the
+explicitly accepted wrapped-software exception for P-256 decryption and the
+credential pepper. These values are unwrapped into Koentji memory; this does not
+make decryption non-exportable. Native OpenBao ECDH uses HKDF, whereas this JOSE
+profile requires Concat KDF, so those operations are not interchangeable. The
+runtime configuration carries public trust and wrapped ciphertexts only, and
+the offline root remains outside runtime pods. See
+[the server guide](auth-v3-server.md#openbao-runtime-provider) and
+[the validation record](auth-v3-validation.md) for implementation boundaries and
+the checks actually completed. This provider does not remove the gates below.
+
 A software provider can make the worktree trial reviewable using separate,
 explicitly supplied test signing and decryption keys. Runtime configuration must
 be disabled by default, fail startup on invalid enabled configuration, and

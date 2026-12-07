@@ -300,6 +300,41 @@ pub fn verify_jws(token: &str, public: &Value, typ: &str, kid: &str) -> Result<V
     parse_strict_json(&payload)
 }
 
+/// Exact JOSE signing bytes for an asynchronous external ES256 signer. This
+/// serializes the existing profile; all cryptographic operations stay in the
+/// provider and the JOSE verification library.
+pub fn jws_signing_input(payload: &Value, typ: &str, kid: &str) -> Result<String, CryptoError> {
+    validate_context(typ, kid)?;
+    let payload = serde_json::to_vec(payload).map_err(|_| CryptoError)?;
+    parse_strict_json(&payload)?;
+    let header = serde_json::to_vec(&serde_json::json!({"alg":"ES256","typ":typ,"kid":kid}))
+        .map_err(|_| CryptoError)?;
+    let input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(header),
+        URL_SAFE_NO_PAD.encode(payload)
+    );
+    if input.len() + 87 > MAX_ENVELOPE_BYTES {
+        return Err(CryptoError);
+    }
+    Ok(input)
+}
+
+pub fn jws_from_raw_signature(
+    input: &str,
+    signature: &[u8],
+    public: &Value,
+    typ: &str,
+    kid: &str,
+) -> Result<String, CryptoError> {
+    if signature.len() != 64 {
+        return Err(CryptoError);
+    }
+    let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
+    verify_jws(&token, public, typ, kid)?;
+    Ok(token)
+}
+
 pub fn encrypt_jwe(
     inner: &str,
     public: &Value,
@@ -343,3 +378,4 @@ pub fn decrypt_jwe(
 }
 
 pub mod local_provider;
+pub mod openbao_provider;

@@ -153,7 +153,7 @@ The trial uses the connection peer IP and never trusts arbitrary forwarding head
 
 ## Verification and production gates
 
-`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; no v3 business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. Verification of the updated coexistence policy is in progress; see the validation record for actual results.
+`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; no v3 business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. See the validation record for the completed coexistence checks and the revision used for each packaged-image run.
 
 The trial profile currently fixes the product and audience to `retailplay-addon`. Define explicit product identifiers and capability mapping before migrating other addons.
 
@@ -161,10 +161,63 @@ The test fixture generates private root/online/client keys only in test memory. 
 
 Legacy PostgreSQL rows and v1/v2 success responses retain raw credentials for coexistence. The new verifier and encrypted result tables do not store raw credentials, plaintext requests, plaintext leases, or private keys. Historical database/ClickHouse/backups cleanup remains separate reviewed production work.
 
+## OpenBao runtime provider
+
+`AUTH_V3_PROVIDER=openbao` supplies Transit ES256 signing and the explicitly
+accepted wrapped-software decryption model. Enable it only with
+`AUTH_V3_ISSUANCE_ENABLED=true` and an `AUTH_V3_CONFIG_FILE`; disabled remains the
+default. It supports the existing secure-cookie posture. This setting alone
+does not satisfy the production gates above.
+
+The strict JSON configuration contains public root trust, a root-signed manifest,
+its minimum epoch, signing key name/version and key ID, the current encryption
+key ID, wrapped encryption keys, wrapped pepper and stable pepper version,
+the HTTPS OpenBao URL and explicit CA file, Kubernetes auth mount/role and
+projected JWT file, and the Transit mount and separate wrapping-key names.
+`OpenBaoConfig` in `src/infrastructure/crypto/openbao_provider.rs` defines the
+exact schema. No offline root private key, signing private key, raw decryption
+private key, plaintext pepper, service-account JWT or OpenBao token belongs in
+that configuration. The infra operator helper prepares this file without
+putting credentials in command arguments or output.
+
+Startup authenticates through Kubernetes auth, validates the non-exportable
+Transit key metadata, and verifies an actual signature from the pinned signing
+key version against the manifest. It unwraps the separate P-256 recipient key
+and credential pepper into Koentji memory and validates the recipient's public
+key. Signing stays in OpenBao; decryption and pepper use occur in software in
+Koentji. Zeroing selected temporary buffers does not guarantee removal of every
+copy from process memory. OpenBao's native ECDH derivation uses HKDF rather than
+the JOSE Concat KDF and is deliberately not used as a JOSE decryption adapter.
+
+The client trusts only the explicit CA, requires HTTPS/TLS 1.2 or newer, and
+disables proxies, redirects and automatic transport retries. Each HTTP call is
+bounded to 600 ms with a 300 ms connection limit; the surrounding v3 provider
+operation retains its two-second limit. Tokens are short-lived (at most 900
+seconds), renewed early, and replaced with a fresh projected-JWT login after a
+denial. The projected JWT is read from one bounded regular-file descriptor so
+an atomic Kubernetes volume update cannot mix generations. Unverified JWT
+claims are only rejection bounds; OpenBao's TokenReview authenticates it.
+
+Provider outages fail v3 issuance with a sanitized 503 and transaction rollback.
+V1/v2 and database readiness do not depend on OpenBao. A running process can
+still unwrap requests with its already-loaded recipient key; it must obtain
+every new server signature from OpenBao. Configuration is a startup snapshot:
+publish a reviewed higher-epoch manifest and replace every pod before the old
+snapshot expires. Database runtime binding fences stale snapshots during a
+promotion. Normal renewal must preserve the pepper identity and wrapped keys;
+pepper replacement requires a separately reviewed verifier migration.
+
+The separate `auth-v3-manifest` binary supports `init-root` and `sign` operations
+with file paths only. It creates private root files with mode 0600, refuses
+overwrites, validates manifests, and never prints key material. Keep the private
+root offline; only its public trust and signed manifests enter runtime
+configuration. The normal application image contains the server, so run this
+tool from a controlled Rust 1.91 build environment, not in a runtime pod.
+
 ## Running the isolated file-provider trial
 
-The application defaults to `AUTH_V3_PROVIDER=disabled`. The only supplied
-runtime provider is `experimental-file`, using exportable software keys. It is
+The application defaults to `AUTH_V3_PROVIDER=disabled`. The disposable
+`experimental-file` provider uses exportable software keys. It is
 refused when `COOKIE_SECURE=true`; the server does not weaken its existing
 production cookie requirements to enable a trial. Use a disposable database
 and a loopback listener. This provider does not supply production KMS behavior.
@@ -214,13 +267,14 @@ discards the root private key: generating another configuration creates a new
 root and pepper and cannot replace the identity pinned in an existing database.
 Start a fresh disposable database for a new trial identity. Do not clear a real
 database's trust pin or change a live pepper to work around this guard. Managed
-renewal and rotation require the later reviewed provider/control-plane work.
+renewal uses the separate OpenBao provider and operator workflow; the disposable
+generator is not a renewal tool.
 
-`AUTH_V3_ISSUANCE_ENABLED=false` leaves the v3 service unconfigured. Both this
-fence and the manifest high-water check apply at process startup. Restart every
-trial instance to apply configuration changes; an already-running instance
-retains its loaded manifest until expiry. This is not an independent restore
-fence or an emergency multi-pod key-retirement mechanism.
+`AUTH_V3_ISSUANCE_ENABLED=false` leaves the v3 service unconfigured. Startup and
+transaction-level runtime binding both enforce the database issuance fence and
+manifest identity. Restart every trial instance to load configuration changes;
+an already-running stale snapshot is fenced after promotion. This is not an
+independent restore fence: restoring the database can restore its old guard too.
 
 `tests/auth_v3_live_http.rs` launches the actual Koentji binary and generator,
 verifies the signed manifest from public trust, and exercises activation,
@@ -262,11 +316,12 @@ patched line. Do not infer support for Windows deployments or suppress the
 finding from this Linux applicability assessment.
 
 The remaining warnings identify unmaintained `chrono` 0.4.45 and `paste` 1.0.15.
-They remain visible and are not described as fixed. Rust, v1/v2 API, v3 Go
-consumer, admin/browser, and packaged-image regressions passed at `5559dc7`
-before the coexistence policy changed. Verification of the new same-row
-v1/v2/v3 behavior is in progress. The stages and their actual results are
-separated in [the validation record](auth-v3-validation.md).
+They remain visible and are not described as fixed. On 7 December, the OpenBao
+integration also updated `serde_json` to 1.0.157 for RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650; a fresh full scan retains the same one Windows-only
+vulnerability and two warnings. The source, coexistence, Go, browser and image
+checks are separated by stage and revision in
+[the validation record](auth-v3-validation.md).
 
 V3 continues to reject HTTP `Content-Encoding` with 415 before its body
 extractor; compact encrypted JOSE needs no HTTP compression. This protocol guard

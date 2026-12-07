@@ -22,6 +22,11 @@ name = "auth-v3-trial-config"
 path = "src/bin/auth_v3_trial_config.rs"
 required-features = ["ssr"]
 
+[[bin]]
+name = "auth-v3-manifest"
+path = "src/bin/auth_v3_manifest.rs"
+required-features = ["ssr"]
+
 [dependencies]
 leptos = { version = "0.8" }
 leptos_meta = { version = "0.8" }
@@ -45,7 +50,7 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 sqlx-postgres = { version = "0.8.6", default-features = false, features = ["chrono", "uuid", "json"], optional = true }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 chrono = { version = "0.4", features = ["serde"] }
 rand = { version = "0.8", optional = true }
 base64 = { version = "0.22", optional = true }
@@ -65,11 +70,18 @@ clickhouse = { version = "0.13", features = ["uuid", "chrono"], optional = true 
 josekit = { version = "=0.10.4", optional = true }
 sha2 = { version = "0.10", optional = true }
 hmac = { version = "0.12", optional = true }
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"], optional = true }
+zeroize = { version = "1", optional = true }
+libc = { version = "0.2", optional = true }
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"
 http = "1"
 web-sys = { version = "0.3", features = ["Window", "Document", "HtmlDocument", "Element", "HtmlElement", "HtmlTextAreaElement", "Navigator", "Clipboard", "NodeList", "Node"] }
 js-sys = "0.3"
+
+[dev-dependencies]
+openssl = "0.10"
+tokio-openssl = "0.6"
 
 [features]
 csr = ["leptos/csr"]
@@ -99,6 +111,9 @@ ssr = [
     "dep:josekit",
     "dep:sha2",
     "dep:hmac",
+    "dep:reqwest",
+    "dep:zeroize",
+    "dep:libc",
     "leptos/ssr",
     "leptos_meta/ssr",
     "leptos_router/ssr",

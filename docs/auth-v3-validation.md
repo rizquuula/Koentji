@@ -12,6 +12,76 @@ same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
 
+## OpenBao provider verification: 7 December 2026
+
+The opt-in `openbao` provider is implemented. It preserves the secure-cookie
+posture, signs through a pinned non-exportable ES256 Transit key version, and
+unwraps the separately wrapped P-256 recipient key and credential pepper into
+Koentji memory. This is the user-accepted software-key exception. The runtime
+configuration contains public trust and ciphertexts, not plaintext keys, pepper,
+JWTs or OpenBao tokens. The offline root tool is a separate file-only binary;
+its private root never enters the runtime configuration or application image.
+
+The complete locked SSR suite against disposable PostgreSQL **18.6** on the
+required Rust **1.91** image passed: **342 tests, zero failures, one existing live
+ClickHouse smoke ignored**. Formatting and Clippy with warnings denied also
+passed. Eight TLS provider tests cover explicit CA trust, endpoint restrictions,
+metadata/signing-version checks, transient failure, token renewal and fresh
+projected-JWT login after renewal denial. Three manifest-tool tests exercise
+actual commands, protected files, overwrite refusal, invalid claims and bounded
+FIFO rejection. Existing v1/v2/v3, transaction, startup and migration regressions
+are included in the full run.
+
+A separate disposable test used the actual Rust service, real TLS OpenBao
+**2.7.3** with its Kubernetes auth plugin, PostgreSQL 18.6, and the independent Go
+consumer. TokenReview used a local TLS stub; this is not evidence of production
+Kubernetes identity or network-policy acceptance. Three fresh-license flows
+passed activation, renewal and exact retry, same-row v1/v2 before and after v3,
+and unchanged business quota from v3. The later flows covered the token renewal
+window and revoked-token login with a rotated projected JWT. Successful
+`renew-self` behavior is asserted by deterministic TLS mocks; the real renewal
+window test demonstrates continuity without distinguishing renewal from login
+fallback. Pausing OpenBao produced a sanitized v3 503 with no auth-state, replay,
+challenge, registry or durable-audit mutation, while v1/v2 and readiness remained
+available. Known fixture secrets were absent from captured runtime logs.
+
+The new dependencies include restricted-feature `reqwest` 0.13.5. A fresh audit
+also identified the newly disclosed `serde_json` advisories RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650; updating to **1.0.157** removed both. The full, unfiltered audit
+still exits nonzero with the previously accepted Windows-only `actix-files`
+advisory and two unmaintained warnings. No new audit ignore was added.
+
+The final Linux/amd64 image built successfully and passed the same three Go
+protocol/coexistence flows against real TLS OpenBao while running with its
+default UID 1001 and a private read-only identity projection. Provider outage,
+revoked-token login, quota, sanitized logs and cleanup checks passed. This run
+used the packaged binary/assets only; it did not mount source or a host-built
+binary into the app. Image ID:
+`sha256:81b01e1d24031adca1d035fc615cfdfb2e6737915e3b57a8059453f0438d794e`.
+Packaged API/browser checks are recorded separately when complete.
+
+The infra helper suite passes 16 tests covering custody, live operator-policy
+checks, uncertain initialization outcomes and normal manifest renewal. A bounded
+600-second renewal overlap keeps older still-valid leases and challenges
+verifiable without extending their signed expiry or retry deadline. Independent
+Go and the unchanged Rust manifest validator accepted this overlap; expired,
+pre-activation and retired-key cases remained rejected. Isolated real TLS
+operator tests also verified revocation of bootstrap root, continued scoped
+operator access, cross-role rejection and idempotent repeated revocation.
+
+No production Kubernetes deployment, config publication, migration or v3
+activation has occurred. The user confirmed **three OpenBao voters with external
+S3 backups**, rather than adding Garage, and is evaluating Cloudflare R2. The
+actual bucket/endpoint and retention have not been configured. Recovery-key
+custody, audit export/rotation, actual workload identity, restore/failover drills
+and the remaining security/client gates still require completion.
+
+Sanitized local evidence: `.plans/openbao-final-checks.log`,
+`.plans/openbao-server-e2e.json`,
+`.plans/openbao-provider-packaged-e2e.json`, and
+`.plans/openbao-dependency-audit-patched.json`. Fixture credentials and customer
+rows are not part of these evidence artifacts.
+
 ## Production readiness safeguards: 7 December 2026
 
 This milestone adds operational safeguards while the production key provider is
@@ -75,7 +145,8 @@ is the plan's software-key exception, not a non-exportability claim. Local OpenB
 ECDH derivation uses HKDF and is incompatible with the current JOSE Concat KDF.
 The provider therefore must not pretend that endpoint is a JOSE decrypt adapter.
 Provider implementation, complete TLS/auth/audit sizing and deployment gates
-remain pending at this milestone.
+were pending at that milestone. The later provider evidence is recorded above;
+deployment remains pending.
 
 Sanitized local evidence is under ignored `.plans/production-*.log`,
 `.plans/production-restore-rehearsal.json` and
