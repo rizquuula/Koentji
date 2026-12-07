@@ -58,7 +58,26 @@ revoked-token login, quota, sanitized logs and cleanup checks passed. This run
 used the packaged binary/assets only; it did not mount source or a host-built
 binary into the app. Image ID:
 `sha256:81b01e1d24031adca1d035fc615cfdfb2e6737915e3b57a8059453f0438d794e`.
-Packaged API/browser checks are recorded separately when complete.
+The same image passed the complete packaged API/browser regression against a
+disposable PostgreSQL 18.6 database and real ClickHouse:
+
+| Packaged check | Result |
+| --- | --- |
+| V1 API, including telemetry | 37/37 passed |
+| V2 API, including telemetry | 37/37 passed |
+| Chromium administrator | 47/47 passed |
+| Chromium guest/authentication | 31/31 passed |
+| WebKit smoke | 18/18 passed |
+| TypeScript | `tsc --noEmit` passed |
+
+All 170 Playwright tests passed without retries, flakes or skips. The local
+browser fixture uses HTTP test cookies; this does not establish production
+ingress TLS, administrator MFA or origin policy. Initial projection-copy and
+ClickHouse initialization races were corrected in the disposable harness and
+their failed attempts preserved separately; no product check was weakened.
+The final app, browser runner, ClickHouse, disposable databases and session
+storage were removed. The separate OpenBao/TokenReview fixtures and synthetic
+credential files were also removed after verification.
 
 The infra helper suite passes 16 tests covering custody, live operator-policy
 checks, uncertain initialization outcomes and normal manifest renewal. A bounded
@@ -72,13 +91,17 @@ operator access, cross-role rejection and idempotent repeated revocation.
 No production Kubernetes deployment, config publication, migration or v3
 activation has occurred. The user confirmed **three OpenBao voters with external
 S3 backups**, rather than adding Garage, and is evaluating Cloudflare R2. The
-actual bucket/endpoint and retention have not been configured. Recovery-key
+actual bucket/endpoint and retention have not been configured. A read-only R2
+bucket-list request with existing Cloudflare access returned HTTP 403; this does
+not establish whether R2 is enabled. Dedicated R2 access details are required.
+Recovery-key
 custody, audit export/rotation, actual workload identity, restore/failover drills
 and the remaining security/client gates still require completion.
 
 Sanitized local evidence: `.plans/openbao-final-checks.log`,
 `.plans/openbao-server-e2e.json`,
-`.plans/openbao-provider-packaged-e2e.json`, and
+`.plans/openbao-provider-packaged-e2e.json`,
+`.plans/openbao-packaged-playwright-summary.json`, plus
 `.plans/openbao-dependency-audit-patched.json`. Fixture credentials and customer
 rows are not part of these evidence artifacts.
 
