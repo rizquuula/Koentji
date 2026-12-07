@@ -81,68 +81,8 @@ async fn main() -> std::io::Result<()> {
         tracing::error!(panic = %info, backtrace = %backtrace, "server thread panicked");
     }));
 
-    tracing::info!("Starting Koentji server...");
-
-    let pool = koentji::db::create_pool().await;
-    koentji::db::run_migrations(&pool).await;
-
-    let ch_client = koentji::clickhouse_db::create_client().await;
-    koentji::clickhouse_db::run_migrations(&ch_client).await;
-
-    let auth_event_sink: std::sync::Arc<dyn koentji::domain::authentication::AuthEventSink> =
-        std::sync::Arc::new(
-            koentji::infrastructure::clickhouse::auth_event_sink::ClickHouseAuthEventSink::spawn(
-                ch_client.clone(),
-            ),
-        );
-
-    let cache_ttl: u64 = std::env::var("AUTH_CACHE_TTL_SECONDS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(900);
-    log::info!("Auth cache TTL: {}s", cache_ttl);
-
-    let issued_key_repo: std::sync::Arc<dyn koentji::domain::authentication::IssuedKeyRepository> =
-        std::sync::Arc::new(PostgresIssuedKeyRepository::new(pool.clone()));
-    let auth_cache_port: std::sync::Arc<dyn koentji::domain::authentication::AuthCachePort> =
-        std::sync::Arc::new(MokaAuthCache::new(cache_ttl));
-    let audit_port: std::sync::Arc<dyn koentji::domain::authentication::AuditEventPort> =
-        std::sync::Arc::new(PostgresAuditEventRepository::new(pool.clone()));
-    let auth_handler = std::sync::Arc::new(AuthenticateApiKey::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-    ));
-    let issue_key = std::sync::Arc::new(IssueKey::new(issued_key_repo.clone(), audit_port.clone()));
-    let revoke_key = std::sync::Arc::new(RevokeKey::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-        audit_port.clone(),
-    ));
-    let unrevoke_key = std::sync::Arc::new(UnrevokeKey::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-        audit_port.clone(),
-    ));
-    let reassign_device = std::sync::Arc::new(ReassignDevice::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-        audit_port.clone(),
-    ));
-    let reset_rate_limit = std::sync::Arc::new(ResetRateLimit::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-        audit_port.clone(),
-    ));
-    let extend_expiration = std::sync::Arc::new(ExtendExpiration::new(
-        issued_key_repo.clone(),
-        auth_cache_port.clone(),
-        audit_port.clone(),
-    ));
-
-    let auth_event_sink_data = auth_event_sink.clone();
-    let ch_client_data = ch_client.clone();
-    let login_ledger = std::sync::Arc::new(LoginAttemptLedger::new(LockoutPolicy::default_admin()));
-
+    // Reject invalid administrator/session configuration before startup can
+    // commit database migrations. Never log the supplied credential material.
     // Session cookie `Secure` flag. Defaults to `true` — shipping an
     // admin session cookie over plain HTTP in production is a
     // credential-theft vector. Dev and e2e run on `http://localhost`
@@ -208,10 +148,8 @@ async fn main() -> std::io::Result<()> {
     // default such as `ADMIN_PASSWORD=admin` silently becomes the live
     // admin credential.
     if cookie_secure {
-        let has_hash = std::env::var("ADMIN_PASSWORD_HASH")
-            .map(|v| !v.trim().is_empty())
-            .unwrap_or(false);
-        if !has_hash {
+        let password_hash = std::env::var("ADMIN_PASSWORD_HASH").unwrap_or_default();
+        if password_hash.trim().is_empty() {
             log::error!(
                 "ADMIN_PASSWORD_HASH is not set. Refusing to start in production posture with \
                  the plaintext ADMIN_PASSWORD fallback. Set ADMIN_PASSWORD_HASH to an argon2id \
@@ -220,7 +158,76 @@ async fn main() -> std::io::Result<()> {
             );
             std::process::exit(1);
         }
+        koentji::domain::admin_access::AdminCredentials::from_hash(password_hash.trim()).map_err(
+            |_| {
+                std::io::Error::other(
+                    "ADMIN_PASSWORD_HASH must be a complete Argon2id v19 PHC string.",
+                )
+            },
+        )?;
     }
+
+    tracing::info!("Starting Koentji server...");
+
+    let pool = koentji::db::create_pool().await;
+    koentji::db::run_migrations(&pool).await;
+
+    let ch_client = koentji::clickhouse_db::create_client().await;
+    koentji::clickhouse_db::run_migrations(&ch_client).await;
+
+    let auth_event_sink: std::sync::Arc<dyn koentji::domain::authentication::AuthEventSink> =
+        std::sync::Arc::new(
+            koentji::infrastructure::clickhouse::auth_event_sink::ClickHouseAuthEventSink::spawn(
+                ch_client.clone(),
+            ),
+        );
+
+    let cache_ttl: u64 = std::env::var("AUTH_CACHE_TTL_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(900);
+    log::info!("Auth cache TTL: {}s", cache_ttl);
+
+    let issued_key_repo: std::sync::Arc<dyn koentji::domain::authentication::IssuedKeyRepository> =
+        std::sync::Arc::new(PostgresIssuedKeyRepository::new(pool.clone()));
+    let auth_cache_port: std::sync::Arc<dyn koentji::domain::authentication::AuthCachePort> =
+        std::sync::Arc::new(MokaAuthCache::new(cache_ttl));
+    let audit_port: std::sync::Arc<dyn koentji::domain::authentication::AuditEventPort> =
+        std::sync::Arc::new(PostgresAuditEventRepository::new(pool.clone()));
+    let auth_handler = std::sync::Arc::new(AuthenticateApiKey::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+    ));
+    let issue_key = std::sync::Arc::new(IssueKey::new(issued_key_repo.clone(), audit_port.clone()));
+    let revoke_key = std::sync::Arc::new(RevokeKey::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+        audit_port.clone(),
+    ));
+    let unrevoke_key = std::sync::Arc::new(UnrevokeKey::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+        audit_port.clone(),
+    ));
+    let reassign_device = std::sync::Arc::new(ReassignDevice::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+        audit_port.clone(),
+    ));
+    let reset_rate_limit = std::sync::Arc::new(ResetRateLimit::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+        audit_port.clone(),
+    ));
+    let extend_expiration = std::sync::Arc::new(ExtendExpiration::new(
+        issued_key_repo.clone(),
+        auth_cache_port.clone(),
+        audit_port.clone(),
+    ));
+
+    let auth_event_sink_data = auth_event_sink.clone();
+    let ch_client_data = ch_client.clone();
+    let login_ledger = std::sync::Arc::new(LoginAttemptLedger::new(LockoutPolicy::default_admin()));
 
     let conf = get_configuration(None).unwrap();
     let addr = conf.leptos_options.site_addr;

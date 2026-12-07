@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 
 /// Defaults tuned for the dashboard + `/v1/auth` mix:
 /// - `acquire_timeout(5s)`: a request waiting longer than this for a
@@ -72,26 +72,80 @@ fn redact_password(url: &str) -> String {
 
 include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
+const MIGRATION_LOCK_TIMEOUT_MS: i64 = 5_000;
+const MIGRATION_STATEMENT_TIMEOUT_MS: i64 = 60_000;
+
+/// Apply embedded migrations or fail startup. Callers that need a typed
+/// database error can use [`try_run_migrations`].
 pub async fn run_migrations(pool: &PgPool) {
+    try_run_migrations(pool)
+        .await
+        .expect("Failed to run Postgres migrations");
+}
+
+/// Apply all pending schema changes and ledger entries atomically.
+///
+/// Migration lock waits (including advisory admission) are capped at five
+/// seconds and statements at sixty seconds, preserving stricter nonzero
+/// session or role limits. These are per-lock/per-statement limits, not a
+/// deadline for the whole batch. Transaction-local settings cannot change
+/// the limits of subsequent authentication requests on the pooled connection.
+pub async fn try_run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
     // Every replica may boot at once. Serialize schema changes and their
     // ledger records, and roll back the complete batch on a failed migration.
-    let mut tx = pool
-        .begin()
-        .await
-        .expect("Failed to begin migration transaction");
+    let mut tx = pool.begin().await?;
+    let (applied, skipped) = match apply_migrations(&mut tx).await {
+        Ok(counts) => counts,
+        Err(error) => {
+            // Await rollback before reporting failure: timed-out DDL must not
+            // leave its earlier schema changes, ledger entries, or locks behind.
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
+    tx.commit().await?;
+    let total = MIGRATIONS.len();
+    log::info!(
+        "Postgres migrations done: {applied} newly applied, {skipped} already present ({total} total)"
+    );
+    Ok(())
+}
+
+async fn apply_migrations(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(usize, usize), sqlx::Error> {
+    // pg_settings exposes these USERSET parameters numerically in milliseconds.
+    // A zero value disables a timeout; clamp it to our cap rather than keeping
+    // an unbounded wait. Never increase an existing stricter positive limit.
+    let _: (String, String) = sqlx::query_as(
+        "SELECT
+            set_config('lock_timeout',
+                (CASE WHEN lock_setting.setting::bigint > 0
+                    THEN LEAST(lock_setting.setting::bigint, $1)
+                    ELSE $1 END)::text || 'ms', true),
+            set_config('statement_timeout',
+                (CASE WHEN statement_setting.setting::bigint > 0
+                    THEN LEAST(statement_setting.setting::bigint, $2)
+                    ELSE $2 END)::text || 'ms', true)
+         FROM pg_settings lock_setting CROSS JOIN pg_settings statement_setting
+         WHERE lock_setting.name = 'lock_timeout'
+           AND statement_setting.name = 'statement_timeout'",
+    )
+    .bind(MIGRATION_LOCK_TIMEOUT_MS)
+    .bind(MIGRATION_STATEMENT_TIMEOUT_MS)
+    .fetch_one(&mut **tx)
+    .await?;
     sqlx::query("SELECT pg_advisory_xact_lock(5089138071630705251)")
-        .execute(&mut *tx)
-        .await
-        .expect("Failed to acquire migration lock");
+        .execute(&mut **tx)
+        .await?;
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             filename    VARCHAR(255) PRIMARY KEY,
             applied_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )",
     )
-    .execute(&mut *tx)
-    .await
-    .expect("Failed to create schema_migrations table");
+    .execute(&mut **tx)
+    .await?;
 
     let total = MIGRATIONS.len();
 
@@ -105,9 +159,8 @@ pub async fn run_migrations(pool: &PgPool) {
             "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE filename = $1)",
         )
         .bind(*filename)
-        .fetch_one(&mut *tx)
-        .await
-        .expect("Failed to query schema_migrations");
+        .fetch_one(&mut **tx)
+        .await?;
 
         if already_applied {
             log::info!(
@@ -122,16 +175,15 @@ pub async fn run_migrations(pool: &PgPool) {
             "Postgres migration [{}/{total}] applying: {filename}",
             idx + 1
         );
-        sqlx::raw_sql(sql)
-            .execute(&mut *tx)
-            .await
-            .unwrap_or_else(|e| panic!("Failed to run migration {}: {}", filename, e));
+        if let Err(error) = sqlx::raw_sql(sql).execute(&mut **tx).await {
+            log::error!("Postgres migration {filename} failed; rolling back the batch");
+            return Err(error);
+        }
 
         sqlx::query("INSERT INTO schema_migrations (filename) VALUES ($1)")
             .bind(*filename)
-            .execute(&mut *tx)
-            .await
-            .unwrap_or_else(|e| panic!("Failed to record migration {}: {}", filename, e));
+            .execute(&mut **tx)
+            .await?;
 
         log::info!(
             "Postgres migration [{}/{total}] applied: {filename}",
@@ -140,9 +192,5 @@ pub async fn run_migrations(pool: &PgPool) {
         applied += 1;
     }
 
-    tx.commit().await.expect("Failed to commit migrations");
-
-    log::info!(
-        "Postgres migrations done: {applied} newly applied, {skipped} already present ({total} total)"
-    );
+    Ok((applied, skipped))
 }

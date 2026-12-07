@@ -16,8 +16,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::auth_v3::{
-    ProviderError, V3KeyProvider, V3Server, CHALLENGE_TYPE, MANIFEST_TYPE, PRODUCT,
-    REQUEST_ENVELOPE_TYPE, RESPONSE_ENVELOPE_TYPE,
+    ProviderError, V3Error, V3KeyProvider, V3RuntimeBinding, V3Server, CHALLENGE_TYPE,
+    MANIFEST_TYPE, PRODUCT, REQUEST_ENVELOPE_TYPE, RESPONSE_ENVELOPE_TYPE,
 };
 use crate::infrastructure::crypto::{self, CryptoError};
 
@@ -235,6 +235,23 @@ impl ExperimentalFileProvider {
     pub fn manifest_epoch(&self) -> i64 {
         self.manifest_epoch
     }
+
+    /// The public manifest and online key identities were verified by
+    /// `from_bytes`; this immutable snapshot is shared by all runtime calls.
+    pub fn runtime_binding(
+        &self,
+        pepper: &[u8; 32],
+        pepper_version: &str,
+    ) -> Result<V3RuntimeBinding, V3Error> {
+        V3RuntimeBinding::new(
+            self.manifest_epoch,
+            self.manifest_token.clone(),
+            self.root_thumbprint.clone(),
+            self.manifest_iat..self.manifest_exp,
+            pepper,
+            pepper_version.to_owned(),
+        )
+    }
 }
 
 fn private_key(value: &Value) -> Result<Jwk, CryptoError> {
@@ -344,22 +361,13 @@ pub async fn from_environment(
             let bytes = fs::read(&path).map_err(|_| config_error())?;
             let (provider, pepper, version) =
                 ExperimentalFileProvider::from_bytes(&bytes).map_err(|_| config_error())?;
-            let epoch = provider.manifest_epoch();
-            // A trusted configuration can raise this high-water mark but may
-            // not silently resurrect an older manifest on ordinary restart.
-            use sha2::{Digest, Sha256};
-            let accepted:Option<i64>=sqlx::query_scalar("INSERT INTO auth_v3_manifest_epoch(singleton,epoch,manifest_hash,root_thumbprint) VALUES(true,$1,$2,$3)
-                ON CONFLICT(singleton) DO UPDATE SET epoch=EXCLUDED.epoch,manifest_hash=EXCLUDED.manifest_hash
-                WHERE auth_v3_manifest_epoch.root_thumbprint=EXCLUDED.root_thumbprint
-                  AND (auth_v3_manifest_epoch.epoch<EXCLUDED.epoch
-                    OR (auth_v3_manifest_epoch.epoch=EXCLUDED.epoch AND auth_v3_manifest_epoch.manifest_hash=EXCLUDED.manifest_hash)) RETURNING epoch")
-                .bind(epoch).bind(Sha256::digest(provider.manifest_token.as_bytes()).to_vec()).bind(&provider.root_thumbprint)
-                .fetch_optional(pool).await.map_err(|_|config_error())?;
-            if accepted.is_none() {
-                return Err(config_error());
-            }
-            let service = V3Server::new(pool.clone(), Arc::new(provider), pepper, version)
+            let binding = provider
+                .runtime_binding(&pepper, &version)
                 .map_err(|_| config_error())?;
+            let service = V3Server::new(pool.clone(), Arc::new(provider), pepper, version)
+                .and_then(|service| service.with_runtime_binding(binding.clone()))
+                .map_err(|_| config_error())?;
+            binding.promote(pool).await.map_err(|_| config_error())?;
             tracing::warn!("Experimental exportable v3 keys enabled for isolated server trial");
             Ok(Some(Arc::new(service)))
         }

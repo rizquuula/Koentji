@@ -11,6 +11,28 @@ fallback to a legacy endpoint.
 
 V3 routes are installed even when the provider is unconfigured; they return 503 until the application explicitly injects a `V3Server`. Runtime provider configuration is described in the crypto profile. No customer enrollment, addon migration, deployment, or historical credential cleanup runs automatically.
 
+## Runtime and rollout safeguards
+
+Configured providers bind every v3 transaction, including manifest reads, to an
+exact persisted manifest/root/pepper identity. Migration 011 adds this registry
+binding and a persistent issuance fence. Promotion waits for in-flight guarded
+transactions, then already-running stale services return unavailable. Ordinary
+restart cannot reopen a persisted fence or replace a bound pepper. Pepper
+rotation and adoption of a pre-binding database with existing trial enrollment
+require separately reviewed procedures.
+
+Keep v3 disabled until every serving pod understands the runtime guard. Binaries
+predating the guard cannot obey a lock they do not acquire. A provider alone does
+not complete trust-root renewal, backup reconciliation, proxy identity or actual
+addon acceptance requirements.
+
+Startup validates secure administrator/session settings before database writes.
+Migration lock waits are capped at five seconds and statements at sixty seconds,
+preserving stricter operator limits. These transaction-local caps do not guarantee
+uninterrupted legacy latency during contended DDL. The infra rollout runbook
+prepares database-backed readiness, startup allowance, shutdown grace and tested
+backup/rollback operations.
+
 ## HTTP contract
 
 | Route | Request | Successful response |

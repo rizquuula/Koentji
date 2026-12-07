@@ -1,6 +1,6 @@
 # Auth v3 server trial validation
 
-Validation record updated: 3 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
+Validation record updated: 7 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
 Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
@@ -11,6 +11,75 @@ rollout remain separate work. The policy updated on 3 December 2026 keeps the
 same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
+
+## Production readiness safeguards: 7 December 2026
+
+This milestone adds operational safeguards while the production key provider is
+being implemented. V3 is still disabled by default; the experimental file provider
+still refuses secure-cookie production mode. No production deployment, Secret
+change or live migration was performed.
+
+- Startup validates the secure session configuration and a complete Argon2id v19
+  administrator PHC, including decoded salt length and usable parameters, before
+  opening the database or committing migrations. A plaintext fallback does not
+  rescue an invalid production hash. Process tests verify seven invalid settings
+  leave an empty disposable database untouched and never log supplied credentials.
+- Embedded migrations retain advisory serialization and batch atomicity. Limits
+  are transaction-local, at most five seconds per lock and sixty seconds per
+  statement, with stricter existing limits preserved. Failure awaits rollback;
+  timeout settings do not leak to later pooled requests. These limits are not a
+  whole-batch or network deadline. Pending DDL can queue legacy requests while
+  SELECT 1 readiness remains healthy.
+- Forward migration 011 adds a provider runtime identity and persistent issuance
+  fence. Configured v3 transactions take the manifest registry lock first and
+  retain it through signing and commit. A trusted promotion fences already-running
+  stale services. Hash/root mismatches and replacement peppers or versions fail
+  closed. A populated pre-binding trial database requires a separately reviewed
+  adoption procedure; no automatic pepper identity is inferred for it.
+
+Verification against disposable PostgreSQL **18.6**, using the required Rust
+**1.91** container: **329 tests passed, zero failed, one existing live ClickHouse
+smoke ignored**. New coverage includes five runtime-fencing tests, three real
+migration-contention/rollback tests, domain credential cases and a real-process
+startup test. Rustfmt and Clippy with warnings denied passed. The previous
+packaged API/browser and Go runs below remain recorded evidence from their stated
+revisions, not new executions of those suites for this milestone.
+
+An additional read-only logical snapshot of the current production schema 006
+was streamed directly into an isolated tmpfs PostgreSQL 18.6 container; customer
+rows, credentials, SQL dumps and app logs were not printed or saved as host
+artifacts. The actual new migration binary applied 007–011 as the non-superuser
+application owner, retaining ownership/grants and leaving existing license rows
+unchanged. One local migration execution took 0.541 seconds; this does not predict
+production lock/load timing. All restored data and temporary resources were removed.
+
+The released `v0.2.18` image served v1 and its first-claim/audit mutation on the
+expanded schema. It has **no `/v2/auth` route**, so it cannot be the complete
+rollback artifact once the new alias is part of the release contract. The local
+`d06d303` coexistence image passed v1/v2, wrong-device and exact-quota checks on
+schema 011 with v3 disabled. Both images predate the new runtime guard and are ineligible as active-v3
+rollback targets; that rollback floor needs a guard-aware build.
+
+Infra preparation independently passed Kubernetes client validation. Its backup
+failure reproduction confirmed that the previous direct redirect could replace a
+same-day final backup with a failed dump. The updated script publishes atomically,
+preserves the prior file on failure, removes temporary files and skips retention.
+Its pinned private amd64 PostgreSQL client was executed and reports 18.6. These
+manifest changes have not been applied to production.
+
+The user selected self-hosted OpenBao HA across three nodes and explicitly
+accepted **KMS-wrapped software decryption**. Online signing will remain inside
+OpenBao; the separate decryption private key is unwrapped in Koentji memory. This
+is the plan's software-key exception, not a non-exportability claim. Local OpenBao
+2.7.3 tests established ES256 and small three-node Raft operation, but its native
+ECDH derivation uses HKDF and is incompatible with the current JOSE Concat KDF.
+The provider therefore must not pretend that endpoint is a JOSE decrypt adapter.
+Provider implementation, complete TLS/auth/audit sizing and deployment gates
+remain pending at this milestone.
+
+Sanitized local evidence is under ignored `.plans/production-*.log`,
+`.plans/production-restore-rehearsal.json` and
+`.plans/openbao-2.7.3-runtime-findings.json`.
 
 ## Current coexistence policy: verified
 

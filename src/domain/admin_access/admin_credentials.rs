@@ -81,7 +81,24 @@ impl AdminCredentials {
     /// deploy-time mistake that should stop the process.
     pub fn from_hash(phc: impl Into<String>) -> Result<Self, CredentialError> {
         let phc = phc.into();
-        PasswordHash::new(&phc).map_err(|_| CredentialError::InvalidHashEncoding)?;
+        let parsed = PasswordHash::new(&phc).map_err(|_| CredentialError::InvalidHashEncoding)?;
+        if parsed.algorithm.as_str() != "argon2id"
+            || parsed.version != Some(19)
+            || parsed.salt.is_none()
+            || parsed.hash.is_none()
+            || argon2::Params::try_from(&parsed).is_err()
+        {
+            return Err(CredentialError::InvalidHashEncoding);
+        }
+        let mut salt_bytes = [0u8; 64];
+        let salt = parsed
+            .salt
+            .ok_or(CredentialError::InvalidHashEncoding)?
+            .decode_b64(&mut salt_bytes)
+            .map_err(|_| CredentialError::InvalidHashEncoding)?;
+        if salt.len() < argon2::MIN_SALT_LEN {
+            return Err(CredentialError::InvalidHashEncoding);
+        }
         Ok(Self {
             inner: CredentialFlavour::Hashed(phc),
         })
@@ -173,6 +190,25 @@ mod tests {
     fn from_hash_rejects_gibberish() {
         let err = AdminCredentials::from_hash("not-a-phc-string").unwrap_err();
         assert!(matches!(err, CredentialError::InvalidHashEncoding));
+    }
+
+    #[test]
+    fn from_hash_rejects_other_algorithms_versions_and_incomplete_phc_strings() {
+        let valid = hash("synthetic password");
+        for invalid in [
+            valid.replacen("argon2id", "argon2i", 1),
+            valid.replacen("v=19", "v=16", 1),
+            valid.rsplit_once('$').unwrap().0.to_string(),
+            "$argon2id$v=19$m=19456,t=2,p=1".to_string(),
+            valid.replacen(valid.split('$').nth(3).unwrap(), "m=1,t=2,p=1", 1),
+            valid.replacen(valid.split('$').nth(4).unwrap(), "c2FsdA", 1),
+            valid.replacen(valid.split('$').nth(4).unwrap(), "abcde", 1),
+        ] {
+            assert!(matches!(
+                AdminCredentials::from_hash(invalid),
+                Err(CredentialError::InvalidHashEncoding)
+            ));
+        }
     }
 
     #[test]

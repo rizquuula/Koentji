@@ -58,6 +58,180 @@ pub trait V3KeyProvider: Send + Sync {
     ) -> Result<String, ProviderError>;
 }
 
+/// Immutable identity of an already verified provider configuration. This is
+/// not a root verifier: a provider constructs it only after validating its
+/// trusted manifest and matching online key identities. The commitment binds
+/// a random 256-bit pepper without storing that pepper in PostgreSQL.
+#[derive(Clone)]
+pub struct V3RuntimeBinding {
+    manifest_epoch: i64,
+    manifest_token: String,
+    manifest_hash: Vec<u8>,
+    root_thumbprint: String,
+    valid_from: i64,
+    valid_until: i64,
+    pepper_version: String,
+    pepper_commitment: Vec<u8>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RuntimeRegistry {
+    epoch: i64,
+    manifest_hash: Vec<u8>,
+    root_thumbprint: String,
+    pepper_version: Option<String>,
+    pepper_commitment: Option<Vec<u8>>,
+    issuance_enabled: bool,
+}
+
+const RUNTIME_REGISTRY: &str =
+    "SELECT epoch,manifest_hash,root_thumbprint,pepper_version,pepper_commitment,issuance_enabled
+    FROM auth_v3_manifest_epoch WHERE singleton=true";
+
+fn pepper_commitment(pepper: &[u8; 32], version: &str) -> Vec<u8> {
+    let mut digest = Sha256::new();
+    digest.update(b"koentji-auth-v3-pepper-identity\0");
+    digest.update(version.as_bytes());
+    digest.update([0]);
+    digest.update(pepper);
+    digest.finalize().to_vec()
+}
+
+impl V3RuntimeBinding {
+    pub(crate) fn new(
+        manifest_epoch: i64,
+        manifest_token: String,
+        root_thumbprint: String,
+        validity: std::ops::Range<i64>,
+        pepper: &[u8; 32],
+        pepper_version: String,
+    ) -> Result<Self, V3Error> {
+        if manifest_epoch < 1
+            || validity.end <= validity.start
+            || pepper.iter().all(|byte| *byte == 0)
+            || pepper_version.is_empty()
+            || pepper_version.len() > 64
+            || !pepper_version
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        {
+            return Err(V3Error::Invalid);
+        }
+        Ok(Self {
+            manifest_epoch,
+            manifest_hash: Sha256::digest(manifest_token.as_bytes()).to_vec(),
+            manifest_token,
+            root_thumbprint,
+            valid_from: validity.start,
+            valid_until: validity.end,
+            pepper_commitment: pepper_commitment(pepper, &pepper_version),
+            pepper_version,
+        })
+    }
+
+    /// Promote a validated snapshot atomically. Initial adoption is allowed
+    /// only before v3 objects exist. A bound pepper cannot rotate, and a
+    /// persistent operator fence is never reopened by an ordinary restart.
+    pub async fn promote(&self, pool: &PgPool) -> Result<(), V3Error> {
+        let mut tx = pool.begin().await?;
+        transaction_limits(&mut tx).await?;
+        // Serialize the initially absent singleton as well as later updates.
+        sqlx::query("SELECT pg_advisory_xact_lock(76331004)")
+            .execute(&mut *tx)
+            .await?;
+        let current =
+            sqlx::query_as::<_, RuntimeRegistry>(&format!("{RUNTIME_REGISTRY} FOR UPDATE"))
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some(current) = &current {
+            if current.root_thumbprint != self.root_thumbprint
+                || current.epoch > self.manifest_epoch
+                || (current.epoch == self.manifest_epoch
+                    && current.manifest_hash != self.manifest_hash)
+            {
+                return Err(V3Error::Unavailable);
+            }
+            match (&current.pepper_version, &current.pepper_commitment) {
+                (Some(version), Some(commitment))
+                    if version == &self.pepper_version
+                        && commitment == &self.pepper_commitment
+                        && current.issuance_enabled => {}
+                (None, None) => self.require_empty_v3_state(&mut tx).await?,
+                _ => return Err(V3Error::Unavailable),
+            }
+        } else {
+            self.require_empty_v3_state(&mut tx).await?;
+        }
+        let now = database_now(&mut tx).await?.timestamp();
+        if now < self.valid_from || now >= self.valid_until {
+            return Err(V3Error::Unavailable);
+        }
+        sqlx::query("INSERT INTO auth_v3_manifest_epoch(singleton,epoch,manifest_hash,root_thumbprint,pepper_version,pepper_commitment,issuance_enabled)
+            VALUES(true,$1,$2,$3,$4,$5,true)
+            ON CONFLICT(singleton) DO UPDATE SET epoch=EXCLUDED.epoch,manifest_hash=EXCLUDED.manifest_hash,
+                pepper_version=EXCLUDED.pepper_version,pepper_commitment=EXCLUDED.pepper_commitment,issuance_enabled=true")
+            .bind(self.manifest_epoch).bind(&self.manifest_hash).bind(&self.root_thumbprint)
+            .bind(&self.pepper_version).bind(&self.pepper_commitment)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn require_empty_v3_state(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), V3Error> {
+        // This is only an initial-adoption guard, not a way to retrofit the
+        // runtime protocol onto old binaries. Initial rollout keeps v3 off.
+        sqlx::query("LOCK TABLE auth_v3_license_state, auth_v3_installations, auth_v3_results, auth_v3_challenges IN SHARE MODE")
+            .execute(&mut **tx).await?;
+        let occupied: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM auth_v3_license_state)
+            OR EXISTS(SELECT 1 FROM auth_v3_installations) OR EXISTS(SELECT 1 FROM auth_v3_results)
+            OR EXISTS(SELECT 1 FROM auth_v3_challenges)",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        if occupied {
+            return Err(V3Error::Unavailable);
+        }
+        Ok(())
+    }
+
+    async fn check(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), V3Error> {
+        // FOR SHARE conflicts with non-key UPDATEs. FOR KEY SHARE would allow
+        // a manifest promotion to race an in-flight authorization commit.
+        let current =
+            sqlx::query_as::<_, RuntimeRegistry>(&format!("{RUNTIME_REGISTRY} FOR SHARE"))
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or(V3Error::Unavailable)?;
+        if !current.issuance_enabled
+            || current.epoch != self.manifest_epoch
+            || current.manifest_hash != self.manifest_hash
+            || current.root_thumbprint != self.root_thumbprint
+            || current.pepper_version.as_deref() != Some(self.pepper_version.as_str())
+            || current.pepper_commitment.as_ref() != Some(&self.pepper_commitment)
+        {
+            return Err(V3Error::Unavailable);
+        }
+        let now = database_now(tx).await?.timestamp();
+        if now < self.valid_from || now >= self.valid_until {
+            return Err(V3Error::Unavailable);
+        }
+        Ok(())
+    }
+}
+
+async fn transaction_limits(tx: &mut Transaction<'_, Postgres>) -> Result<(), V3Error> {
+    sqlx::query(
+        "SELECT set_config('lock_timeout','2s',true), set_config('statement_timeout','5s',true)",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum V3Error {
     Invalid,
@@ -111,6 +285,7 @@ pub struct V3Server {
     provider: Arc<dyn V3KeyProvider>,
     pepper: [u8; 32],
     pepper_version: String,
+    runtime_binding: Option<V3RuntimeBinding>,
 }
 impl V3Server {
     pub fn new(
@@ -133,13 +308,43 @@ impl V3Server {
             provider,
             pepper,
             pepper_version,
+            runtime_binding: None,
         })
     }
+
+    /// Bind a configured service to its immutable trusted snapshot. `new`
+    /// remains available for explicit test/service injection; environment
+    /// loaders must always use a runtime binding.
+    pub fn with_runtime_binding(mut self, binding: V3RuntimeBinding) -> Result<Self, V3Error> {
+        if binding.pepper_version != self.pepper_version
+            || binding.pepper_commitment != pepper_commitment(&self.pepper, &self.pepper_version)
+            || binding.manifest_hash != Sha256::digest(self.provider.manifest().as_bytes()).to_vec()
+        {
+            return Err(V3Error::Invalid);
+        }
+        self.runtime_binding = Some(binding);
+        Ok(self)
+    }
+
     async fn begin(&self) -> Result<Transaction<'_, Postgres>, V3Error> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT set_config('lock_timeout','2s',true), set_config('statement_timeout','5s',true)")
-            .execute(&mut *tx).await?;
+        transaction_limits(&mut tx).await?;
+        if let Some(binding) = &self.runtime_binding {
+            // First lock, held through signing, durable effects and commit.
+            binding.check(&mut tx).await?;
+        }
         Ok(tx)
+    }
+
+    async fn manifest(&self) -> Result<String, V3Error> {
+        if let Some(binding) = &self.runtime_binding {
+            let tx = self.begin().await?;
+            let token = binding.manifest_token.clone();
+            tx.commit().await?;
+            Ok(token)
+        } else {
+            Ok(self.provider.manifest())
+        }
     }
     fn verifier(&self, credential: &str) -> Vec<u8> {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.pepper).expect("fixed HMAC key length");
@@ -753,7 +958,7 @@ fn server(data: Option<web::Data<Arc<V3Server>>>) -> Result<web::Data<Arc<V3Serv
     data.ok_or(V3Error::Unavailable)
 }
 async fn keys(data: Option<web::Data<Arc<V3Server>>>) -> Result<HttpResponse, V3Error> {
-    Ok(jose_response(200, server(data)?.provider.manifest()))
+    Ok(jose_response(200, server(data)?.manifest().await?))
 }
 async fn challenge(
     req: HttpRequest,
