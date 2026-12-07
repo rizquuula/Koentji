@@ -9,9 +9,12 @@ PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, se
 
 ## Release pipeline (GHCR)
 
-- Docker image: `ghcr.io/rizquuula/koentji` (private package).
+- Release and deployment image: `ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji`
+  (the existing private package). The historical `ghcr.io/rizquuula/koentji`
+  package is publicly pullable; new releases publish only to the private package.
 - CI/CD: `.github/workflows/release.yml`. Push a git tag (`v*.*.*` style).
-  GitHub Actions builds the image, pushes `latest` plus the tag to GHCR, and opens a GitHub Release.
+  GitHub Actions builds for `linux/amd64`, pushes `latest` plus the tag to the
+  private package, and opens a GitHub Release.
 - Registry login uses the repo secret `CR_PAT`.
 - The host has no cargo toolchain; build inside `rust:1.91-bookworm` (same image as the Dockerfile builder):
   `docker run --rm -v "$PWD":/app -w /app rust:1.91-bookworm cargo <command>`.
@@ -31,7 +34,11 @@ PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, se
 ## Deployment (kube / docker)
 
 - kube: manifests live in the `infra-control-panel` repo at `manifests/koentji/`.
-  To deploy a new tag, update the image tag in the deployment manifest and apply.
+  To deploy a new release, pin the private package's verified immutable digest
+  in the deployment manifest and apply the reviewed files. The prepared target
+  uses the private package directly on all nodes; kube-b's legacy canonical-name
+  rewrite remains compatible with historical references.
   The cluster pulls this image without an imagePullSecret.
 - docker: the image runs anywhere with Docker.
-  Run `docker login ghcr.io` (account `rizquuula`), then `docker pull ghcr.io/rizquuula/koentji:<tag>`.
+  Run `docker login ghcr.io` (account `rizquuula`), then
+  `docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:<tag>`.

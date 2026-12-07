@@ -33,10 +33,11 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with:
           context: .
+          platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/rizquuula/koentji:latest
-            ghcr.io/rizquuula/koentji:${{ steps.tag.outputs.TAG }}
+            ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:latest
+            ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:${{ steps.tag.outputs.TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -50,6 +51,6 @@ jobs:
             ## Docker Image
 
             ```
-            docker pull ghcr.io/rizquuula/koentji:${{ steps.tag.outputs.TAG }}
-            docker pull ghcr.io/rizquuula/koentji:latest
+            docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:${{ steps.tag.outputs.TAG }}
+            docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:latest
             ```

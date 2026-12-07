@@ -52,7 +52,7 @@ Open <http://localhost:3000>.
 | 401    | Key unknown, revoked, expired, or free trial ended        |
 | 429    | Rate limit exceeded                                      |
 
-`/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Existing non-enrolled licenses retain both legacy paths. Explicit v3 enrollment locks only that license unit to v3.
+`/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Eligible licenses retain both legacy paths after v3 enrollment, with their existing device binding, expiry, revocation and quota checks.
 
 ### Auth v3 server trial
 
