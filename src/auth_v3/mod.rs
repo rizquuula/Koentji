@@ -798,12 +798,18 @@ const LICENSE_BY_REGISTERED_KEYS:&str="SELECT ak.id,ak.subscription,ak.expired_a
                  AND i.signing_thumbprint=$4 AND i.encryption_thumbprint=$5)
     ORDER BY ak.id LIMIT 2 FOR UPDATE OF ak";
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ChallengeInput {
+    #[schema(example = 3, minimum = 3, maximum = 3)]
     v: u8,
+    /// The product identifier is `retailplay-addon`.
+    #[schema(example = "retailplay-addon")]
     product: String,
+    /// One of `activate`, `recover`, or `auth`.
+    #[schema(example = "activate")]
     operation: String,
+    /// 32 random bytes encoded as unpadded base64url.
     client_nonce: String,
 }
 #[derive(Deserialize)]
@@ -957,9 +963,43 @@ fn jose_response(status: u16, token: String) -> HttpResponse {
 fn server(data: Option<web::Data<Arc<V3Server>>>) -> Result<web::Data<Arc<V3Server>>, V3Error> {
     data.ok_or(V3Error::Unavailable)
 }
+
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct V3ErrorResponse {
+    error: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v3/keys",
+    tag = "Auth v3 trial",
+    summary = "Get the root-signed key manifest",
+    responses(
+        (status = 200, description = "Root-signed manifest in compact JWS format", body = String, content_type = "application/jose"),
+        (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
+        (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
+    )
+)]
 async fn keys(data: Option<web::Data<Arc<V3Server>>>) -> Result<HttpResponse, V3Error> {
     Ok(jose_response(200, server(data)?.manifest().await?))
 }
+
+#[utoipa::path(
+    post,
+    path = "/v3/challenge",
+    tag = "Auth v3 trial",
+    summary = "Request a signed challenge",
+    request_body = ChallengeInput,
+    responses(
+        (status = 200, description = "Compact JWS challenge valid for up to 60 seconds", body = String, content_type = "application/jose"),
+        (status = 400, description = "Invalid challenge JSON or fields", body = V3ErrorResponse),
+        (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
+        (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
+        (status = 429, description = "Challenge request or capacity limit reached", body = V3ErrorResponse),
+        (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
+    )
+)]
 async fn challenge(
     req: HttpRequest,
     body: web::Bytes,
@@ -970,6 +1010,24 @@ async fn challenge(
         server(data)?.challenge(&source(&req), &body).await?,
     ))
 }
+
+#[utoipa::path(
+    post,
+    path = "/v3/activate",
+    tag = "Auth v3 trial",
+    summary = "Enroll or recover an installation",
+    request_body(content = String, content_type = "application/jose", description = "Compact JWE containing an installation-signed JWS. Use a challenge for `activate` or `recover`."),
+    responses(
+        (status = 200, description = "Compact JWE containing a signed enrollment with its first lease or a signed recovery receipt", body = String, content_type = "application/jose"),
+        (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
+        (status = 401, description = "Generic authorization error in JSON or signed policy denial in a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
+        (status = 409, description = "Request conflicts with the license mapping, challenge, or stored request", body = V3ErrorResponse),
+        (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
+        (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
+        (status = 429, description = "Operation request limit reached", body = V3ErrorResponse),
+        (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
+    )
+)]
 async fn activate(
     req: HttpRequest,
     body: web::Bytes,
@@ -980,6 +1038,24 @@ async fn activate(
         .await?;
     Ok(jose_response(result.status, result.envelope))
 }
+
+#[utoipa::path(
+    post,
+    path = "/v3/auth",
+    tag = "Auth v3 trial",
+    summary = "Renew an installation lease",
+    request_body(content = String, content_type = "application/jose", description = "Compact JWE containing a JWS signed with the enrolled installation key. Use an `auth` challenge."),
+    responses(
+        (status = 200, description = "Compact JWE containing a signed authorization lease", body = String, content_type = "application/jose"),
+        (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
+        (status = 401, description = "Generic authorization error in JSON or signed policy denial in a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
+        (status = 409, description = "Request conflicts with the challenge or stored request", body = V3ErrorResponse),
+        (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
+        (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
+        (status = 429, description = "Operation request limit reached", body = V3ErrorResponse),
+        (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
+    )
+)]
 async fn auth(
     req: HttpRequest,
     body: web::Bytes,

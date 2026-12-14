@@ -75,11 +75,14 @@ pub struct AuthError {
     post,
     path = "/v1/auth",
     tag = "Authentication",
+    summary = "Authenticate an API key and device ID",
     request_body = AuthRequest,
     responses(
         (status = 200, description = "Authentication successful", body = AuthResponse),
-        (status = 401, description = "Invalid, revoked, or expired key", body = AuthError),
-        (status = 429, description = "Rate limit exceeded", body = AuthError),
+        (status = 400, description = "Invalid JSON request or content type", body = String, content_type = "text/plain"),
+        (status = 401, description = "Key invalid, device mismatch, key revoked or expired, or free trial ended", body = AuthError),
+        (status = 413, description = "JSON request body too large", body = String, content_type = "text/plain"),
+        (status = 429, description = "Business quota exceeded", body = AuthError),
         (status = 500, description = "Internal server error", body = AuthError),
     )
 )]
@@ -98,11 +101,14 @@ pub async fn auth_endpoint(
     post,
     path = "/v2/auth",
     tag = "Authentication",
+    summary = "Compatibility alias for POST /v1/auth",
     request_body = AuthRequest,
     responses(
         (status = 200, description = "Authentication successful", body = AuthResponse),
-        (status = 401, description = "Invalid, revoked, or expired key", body = AuthError),
-        (status = 429, description = "Rate limit exceeded", body = AuthError),
+        (status = 400, description = "Invalid JSON request or content type", body = String, content_type = "text/plain"),
+        (status = 401, description = "Key invalid, device mismatch, key revoked or expired, or free trial ended", body = AuthError),
+        (status = 413, description = "JSON request body too large", body = String, content_type = "text/plain"),
+        (status = 429, description = "Business quota exceeded", body = AuthError),
         (status = 500, description = "Internal server error", body = AuthError),
     )
 )]

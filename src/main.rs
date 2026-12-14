@@ -16,15 +16,95 @@ use koentji::interface::http::health::{healthz, readyz, version};
     info(
         title = "Koentji API",
         version = "1.0.0",
-        description = "Public API for authenticating Koentji API keys"
+        description = "## Authentication versions
+
+- **v1** authenticates an API key and device ID in one JSON request and consumes business quota. The JSON response includes the remaining quota.
+- **v2** is a compatibility alias for v1 with the same request, response, validation, and quota behavior.
+- **v3** is an opt-in trial for installation authentication. It uses signed challenges and signed, encrypted enrollment and authorization responses. V3 requests do not consume business quota. Production has v3 disabled and returns HTTP 503 for valid v3 requests. Eligible licenses can still use v1 and v2 after v3 enrollment.
+
+V3 JOSE responses include `Cache-Control: no-store`. Send v3 requests without a `Content-Encoding` header.
+
+Read the Quickstart for [v1](/quickstart?version=v1), [v2](/quickstart?version=v2), or [v3](/quickstart?version=v3)."
     ),
     paths(
         koentji::interface::http::auth_endpoint::auth_endpoint,
         koentji::interface::http::auth_endpoint::auth_endpoint_v2,
+        koentji::auth_v3::keys,
+        koentji::auth_v3::challenge,
+        koentji::auth_v3::activate,
+        koentji::auth_v3::auth,
     ),
-    components(schemas(AuthRequest, AuthResponse, AuthResponseData, AuthError,))
+    components(schemas(AuthRequest, AuthResponse, AuthResponseData, AuthError)),
+    tags(
+        (name = "Authentication", description = "API key and device ID authentication for v1 and v2"),
+        (name = "Auth v3 trial", description = "Challenge, enrollment, recovery, and lease renewal for v3 installations"),
+    )
 )]
 struct ApiDoc;
+
+#[cfg(all(test, feature = "ssr"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn openapi_preserves_the_legacy_auth_alias() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let v1 = &spec["paths"]["/v1/auth"]["post"];
+        let v2 = &spec["paths"]["/v2/auth"]["post"];
+
+        assert_eq!(
+            v1["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/AuthRequest"
+        );
+        assert_eq!(v1["requestBody"], v2["requestBody"]);
+        assert_eq!(v1["responses"], v2["responses"]);
+    }
+
+    #[test]
+    fn openapi_documents_v3_media_types_and_unavailability() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let paths = &spec["paths"];
+        let keys = &paths["/v3/keys"]["get"];
+        let challenge = &paths["/v3/challenge"]["post"];
+        let activate = &paths["/v3/activate"]["post"];
+        let auth = &paths["/v3/auth"]["post"];
+
+        assert!(keys.get("requestBody").is_none());
+        assert_eq!(
+            challenge["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ChallengeInput"
+        );
+        assert_eq!(
+            spec["components"]["schemas"]["ChallengeInput"]["properties"]["client_nonce"]["type"],
+            "string"
+        );
+        for operation in [keys, challenge, activate, auth] {
+            let responses = &operation["responses"];
+            assert_eq!(
+                responses["200"]["content"]["application/jose"]["schema"]["type"],
+                "string"
+            );
+            for status in ["415", "503"] {
+                assert_eq!(
+                    responses[status]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/V3ErrorResponse"
+                );
+            }
+        }
+        for operation in [activate, auth] {
+            assert_eq!(
+                operation["requestBody"]["content"]["application/jose"]["schema"]["type"],
+                "string"
+            );
+            let denial = &operation["responses"]["401"]["content"];
+            assert_eq!(
+                denial["application/json"]["schema"]["$ref"],
+                "#/components/schemas/V3ErrorResponse"
+            );
+            assert_eq!(denial["application/jose"]["schema"]["type"], "string");
+        }
+    }
+}
 
 #[cfg(feature = "ssr")]
 #[actix_web::main]

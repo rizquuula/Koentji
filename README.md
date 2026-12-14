@@ -19,6 +19,8 @@ One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the
 Run `make mock` and open [the local dashboard](http://127.0.0.1:17431/dashboard).
 The preview opens directly with 36 fictional keys. You can also visit [the landing page](http://127.0.0.1:17431/)
 or [the sign-in screen](http://127.0.0.1:17431/login) with its prefilled sample account.
+The mock redirects `/docs/` to the [versioned Quickstart](http://127.0.0.1:17431/quickstart).
+Its examples are read-only and require no authentication service.
 
 - Try key creation, editing, revocation, quota resets, subscription tiers and rate limits.
   Changes survive reloads in the current tab. Choose **Mock · Reset** in the toolbar
@@ -54,6 +56,14 @@ Open <http://localhost:3000>.
 
 ## Public API
 
+| Quickstart on the local server | Authentication | Successful result | Business quota |
+| --- | --- | --- | --- |
+| [v1](http://localhost:3000/quickstart?version=v1) | Key and device ID as JSON | License details and remaining quota | Deducts usage |
+| [v2](http://localhost:3000/quickstart?version=v2) | Compatibility alias of v1 | Same JSON as v1 | Shares the v1 balance |
+| [v3](http://localhost:3000/quickstart?version=v3) | Enrolled installation and signed challenge | Signed, encrypted lease valid for at most five minutes | No charge for validation |
+
+V1 and v2 are supported in production. V3 is an opt-in trial. With the provider and issuance disabled in production, well-formed requests to all four v3 routes return **503**.
+
 ### `POST /v1/auth` and `POST /v2/auth`
 
 ```json
@@ -64,17 +74,19 @@ Open <http://localhost:3000>.
 }
 ```
 
-`rate_limit_usage` is accepted as `f64`, so fractional consume is allowed (`1` still works — integer JSON deserialises into `1.0`). `rate_limit_remaining` in the response is an integer (ceil-shimmed from internal `f64` storage). Every request also emits a per-request analytics event to ClickHouse. Envelope is **frozen**.
+`rate_limit_usage` accepts positive numbers, including fractions. Omitting it or sending a nonpositive number counts as one unit. The server rounds `rate_limit_remaining` up to an integer. Every request also emits a per-request analytics event to ClickHouse. The response envelope is frozen for compatibility.
 
 | Status | Meaning                                                  |
 |--------|----------------------------------------------------------|
 | 200    | Key valid; envelope reports subscription + remaining quota |
-| 401    | Key unknown, revoked, expired, or free trial ended        |
+| 401    | Unknown, revoked or expired key, device mismatch, or ended trial |
 | 429    | Rate limit exceeded                                      |
 
 `/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Eligible licenses retain both legacy paths after v3 enrollment, with their existing device binding, expiry, revocation and quota checks.
 
 ### Auth v3 server trial
+
+Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling. Clients must never automatically fall back to v1 or v2 on failure.
 
 See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 is opt-in, uses shared PostgreSQL challenge/retry/enrollment state, and issues signed and encrypted responses. V3 validation heartbeats do not consume business quota. Addon migration and production rollout are separate steps after server verification. See [validation results and release limits](docs/auth-v3-validation.md).
 

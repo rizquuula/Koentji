@@ -1,207 +1,243 @@
 use crate::ui::shell::layout::Layout;
 use leptos::prelude::*;
+use leptos_router::hooks::query_signal;
 
 #[component]
 pub fn QuickstartPage() -> impl IntoView {
+    let (version, _) = query_signal::<String>("version");
+    let language = RwSignal::new("cURL");
+    let selected = move || match version.get().as_deref() {
+        Some("v2") => "v2",
+        Some("v3") => "v3",
+        _ => "v1",
+    };
+    let versions = [
+        ("v1", "Key + device", "JSON · Uses quota"),
+        ("v2", "Alias of v1", "JSON · Same quota"),
+        ("v3", "Trial only", "Lease · No quota charge"),
+    ];
     view! {
         <Layout active_tab="quickstart" require_auth=false>
-            <div class="max-w-3xl space-y-10">
-                <div>
-                    <h1 class="text-3xl font-bold text-gray-900">"Quickstart"</h1>
-                    <p class="mt-2 text-gray-500">
-                        "Learn how to validate API keys from your application using Koentji."
-                    </p>
-                </div>
-
-                // Step 1
-                <section class="space-y-3">
-                    <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"1"</span>
-                        <h2 class="text-xl font-semibold text-gray-900">"Create an API Key"</h2>
-                    </div>
-                    <p class="text-gray-600 pl-10">
-                        "Go to the "
-                        <a href="/keys" class="text-brand-600 font-medium">"API Keys"</a>
-                        " page and click " <strong>"\"Create Key\""</strong>
-                        ". Fill in the device ID, subscription tier, and optional expiry. You will receive a key prefixed with "
-                        <code class="bg-gray-100 px-1 rounded text-sm">"klab_"</code>"."
-                    </p>
-                </section>
-
-                // Step 2
-                <section class="space-y-3">
-                    <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"2"</span>
-                        <h2 class="text-xl font-semibold text-gray-900">"Validate the Key"</h2>
-                    </div>
-                    <p class="text-gray-600 pl-10">
-                        "Send a " <code class="bg-gray-100 px-1 rounded text-sm">"POST"</code>
-                        " request to " <code class="bg-gray-100 px-1 rounded text-sm">"/v1/auth"</code>
-                        " with a JSON body containing the key, device ID, and optional usage units."
-                    </p>
-
-                    <div class="pl-10 space-y-4">
-                        // Request example
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Request"</span>
-                                <span class="text-xs text-gray-500">"curl"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "curl -X POST https://your-domain.com/v1/auth \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"auth_key\": \"klab_your_api_key_here\",\n    \"auth_device\": \"device_id_here\",\n    \"rate_limit_usage\": 1\n  }'"
-                            </code></pre>
-                        </div>
-
-                        // Success response
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Response — valid key"</span>
-                                <span class="text-xs text-gray-300">"200 OK"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "{\n  \"status\": \"success\",\n  \"data\": {\n    \"key\": \"klab_your_api_key_here\",\n    \"device\": \"device_id_here\",\n    \"subscription\": \"pro\",\n    \"username\": \"john\",\n    \"email\": \"john@example.com\",\n    \"valid_until\": \"2026-12-31T00:00:00Z\",\n    \"rate_limit_remaining\": 842\n  }\n}"
-                            </code></pre>
-                        </div>
-                    </div>
-                </section>
-
-                // Request fields table
-                <section class="space-y-3 pl-10">
-                    <h3 class="text-base font-semibold text-gray-700">"Request Fields"</h3>
-                    <div class="overflow-x-auto border border-gray-200 rounded-lg">
-                        <table class="min-w-full divide-y divide-gray-200 text-sm">
-                            <thead class="bg-gray-50">
-                                <tr>
-                                    <th class="px-4 py-3 text-left font-medium text-gray-500">"Field"</th>
-                                    <th class="px-4 py-3 text-left font-medium text-gray-500">"Type"</th>
-                                    <th class="px-4 py-3 text-left font-medium text-gray-500">"Required"</th>
-                                    <th class="px-4 py-3 text-left font-medium text-gray-500">"Description"</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-200 bg-white">
-                                <tr>
-                                    <td class="px-4 py-3 font-mono text-gray-800">"auth_key"</td>
-                                    <td class="px-4 py-3 text-gray-600">"string"</td>
-                                    <td class="px-4 py-3 text-gray-600">"Yes"</td>
-                                    <td class="px-4 py-3 text-gray-500">"The API key to authenticate"</td>
-                                </tr>
-                                <tr>
-                                    <td class="px-4 py-3 font-mono text-gray-800">"auth_device"</td>
-                                    <td class="px-4 py-3 text-gray-600">"string"</td>
-                                    <td class="px-4 py-3 text-gray-600">"Yes"</td>
-                                    <td class="px-4 py-3 text-gray-500">"Device ID the key is bound to"</td>
-                                </tr>
-                                <tr>
-                                    <td class="px-4 py-3 font-mono text-gray-800">"rate_limit_usage"</td>
-                                    <td class="px-4 py-3 text-gray-600">"number"</td>
-                                    <td class="px-4 py-3 text-gray-600">"No (defaults to 1)"</td>
-                                    <td class="px-4 py-3 text-gray-500">"Usage units, including fractions"</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-
-                // Step 3
-                <section class="space-y-3">
-                    <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"3"</span>
-                        <h2 class="text-xl font-semibold text-gray-900">"Handle Error Responses"</h2>
-                    </div>
-                    <p class="text-gray-600 pl-10">
-                        "If the key is invalid, expired, or rate-limited, Koentji returns a non-200 status with a JSON error body. "
-                        "The " <code class="bg-gray-100 px-1 rounded text-sm">"error"</code>
-                        " field contains localised messages (keys: " <code class="bg-gray-100 px-1 rounded text-sm">"en"</code>
-                        ", " <code class="bg-gray-100 px-1 rounded text-sm">"id"</code>
-                        ") and " <code class="bg-gray-100 px-1 rounded text-sm">"message"</code>
-                        " is a plain-text fallback."
-                    </p>
-
-                    <div class="pl-10 space-y-4">
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Response — invalid or deleted key"</span>
-                                <span class="text-xs text-white">"401 Unauthorized"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "{\n  \"error\": {\n    \"en\": \"Key not found or has been deleted.\",\n    \"id\": \"Kunci tidak ditemukan atau sudah dihapus.\"\n  },\n  \"message\": \"Key not found or has been deleted.\"\n}"
-                            </code></pre>
-                        </div>
-
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Response — expired key"</span>
-                                <span class="text-xs text-white">"401 Unauthorized"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "{\n  \"error\": {\n    \"en\": \"This API key has expired.\",\n    \"id\": \"Kunci API ini sudah kedaluwarsa.\"\n  },\n  \"message\": \"This API key has expired.\"\n}"
-                            </code></pre>
-                        </div>
-
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Response — rate limit exceeded"</span>
-                                <span class="text-xs text-white">"429 Too Many Requests"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "{\n  \"error\": {\n    \"en\": \"Rate limit exceeded. Please try again later or upgrade your subscription.\",\n    \"id\": \"Batas rate limit terlampaui. Silakan coba lagi nanti atau upgrade langganan Anda.\"\n  },\n  \"message\": \"Rate limit exceeded. Please try again later or upgrade your subscription.\"\n}"
-                            </code></pre>
-                        </div>
-                    </div>
-                </section>
-
-                // Step 4
-                <section class="space-y-3">
-                    <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"4"</span>
-                        <h2 class="text-xl font-semibold text-gray-900">"Example Integration"</h2>
-                    </div>
-                    <p class="text-gray-600 pl-10">
-                        "A minimal middleware example — call " <code class="bg-gray-100 px-1 rounded text-sm">"/v1/auth"</code>
-                        " before processing each request."
-                    </p>
-
-                    <div class="pl-10 space-y-4">
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"JavaScript / Node.js"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "async function validateKey(authKey, authDevice, usage = 1) {\n  const res = await fetch('https://your-domain.com/v1/auth', {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      auth_key: authKey,\n      auth_device: authDevice,\n      rate_limit_usage: usage,\n    }),\n  });\n  if (!res.ok) {\n    const err = await res.json();\n    throw new Error(err.message);\n  }\n  const { data } = await res.json();\n  return data; // { key, device, subscription, rate_limit_remaining, ... }\n}"
-                            </code></pre>
-                        </div>
-
-                        <div class="rounded-lg overflow-hidden border border-gray-200">
-                            <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
-                                <span class="text-xs font-medium text-gray-400">"Python"</span>
-                            </div>
-                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
-    "import requests\n\ndef validate_key(auth_key: str, auth_device: str, usage: int = 1) -> dict:\n    response = requests.post(\n        'https://your-domain.com/v1/auth',\n        json={\n            'auth_key': auth_key,\n            'auth_device': auth_device,\n            'rate_limit_usage': usage,\n        },\n    )\n    response.raise_for_status()  # raises on 4xx/5xx\n    return response.json()['data']"
-                            </code></pre>
-                        </div>
-                    </div>
-                </section>
-
-                // Subscription tiers note
-                <section class="space-y-3">
-                    <h2 class="text-xl font-semibold text-gray-900">"Subscription Tiers & Rate Limits"</h2>
-                    <p class="text-gray-600">
-                        "Each subscription tier has a configurable rate limit interval and request cap. "
-                        "The interval resets automatically — once the interval period has passed since the last request, the counter starts fresh. "
-                        "Limits and intervals are managed by your administrator in the "
-                        <a href="/subscriptions" class="text-brand-600 font-medium">"Subscriptions"</a>
-                        " and "
-                        <a href="/limits-interval" class="text-brand-600 font-medium">"Rate Limits"</a>
-                        " pages."
-                    </p>
-                    <p class="text-gray-600">
-                        "The " <code class="bg-gray-100 px-1 rounded text-sm">"rate_limit_remaining"</code>
-                        " field in the response always reflects the up-to-date count after deducting "
-                        <code class="bg-gray-100 px-1 rounded text-sm">"rate_limit_usage"</code>
-                        " units from the current request."
-                    </p>
-                </section>
+            <div class="auth-guide">
+                <h1>"Quickstart"</h1>
+                <p>"Choose your authentication version."</p>
+                <nav class="guide-versions" aria-label="Authentication version">
+                    {versions.into_iter().map(|(id, name, detail)| view! {
+                        <a href=format!("/quickstart?version={id}")
+                            aria-current=move || (selected() == id).then_some("page")>
+                            <strong>{id}</strong>
+                            <span>{name}</span>
+                            <small>{detail}</small>
+                        </a>
+                    }).collect_view()}
+                </nav>
+                {move || match selected() {
+                    "v3" => view! { <LeaseGuide/> }.into_any(),
+                    version => view! { <KeyGuide version=version language=language/> }.into_any(),
+                }}
             </div>
         </Layout>
+    }
+}
+
+const CURL: &str = r#"curl https://example.com/{version}/auth \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "auth_key": "klab_example",
+    "auth_device": "device-01",
+    "rate_limit_usage": 1
+  }'"#;
+
+const JAVASCRIPT: &str = r#"async function validateKey(key, device, usage = 1) {
+  const response = await fetch('https://example.com/{version}/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      auth_key: key,
+      auth_device: device,
+      rate_limit_usage: usage
+    })
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return (await response.json()).data;
+}"#;
+
+const PYTHON: &str = r#"import requests
+
+def validate_key(key, device, usage=1):
+    response = requests.post(
+        "https://example.com/{version}/auth",
+        json={
+            "auth_key": key,
+            "auth_device": device,
+            "rate_limit_usage": usage,
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()["data"]"#;
+
+const SUCCESS: &str = r#"{
+  "status": "success",
+  "data": {
+    "key": "klab_example",
+    "device": "device-01",
+    "subscription": "pro",
+    "username": null,
+    "email": null,
+    "valid_until": "2027-12-31T00:00:00Z",
+    "rate_limit_remaining": 842
+  }
+}"#;
+
+const DENIED: &str = r#"{
+  "error": {
+    "en": "Authentication key invalid or not exists in our system.",
+    "id": "<Indonesian translation>"
+  },
+  "message": "Authentication key invalid or not exists in our system."
+}"#;
+
+#[component]
+fn KeyGuide(version: &'static str, language: RwSignal<&'static str>) -> impl IntoView {
+    let example = move || {
+        let template = match language.get() {
+            "JavaScript" => JAVASCRIPT,
+            "Python" => PYTHON,
+            _ => CURL,
+        };
+        template.replace("{version}", version)
+    };
+    view! {
+        <section>
+            <h2>{format!("Validate a key with {version}")}</h2>
+            <p>"V1 and v2 share the same request, response, and quota. Only the URL changes."</p>
+            <p>"Use an existing key or select "<strong>"Create Key"</strong>" on the "<a href="/keys">"Keys"</a>
+                " page. Replace "<code>"example.com"</code>" with your Koentji host and supply the key and matching device ID."</p>
+            <div class="guide-sample">
+                <div class="guide-bar">
+                    <code><b>"POST "</b>{format!("/{version}/auth")}</code>
+                    <div role="group" aria-label="Request language">
+                        {["cURL", "JavaScript", "Python"].into_iter().map(|name| view! {
+                            <button type="button" aria-pressed=move || (language.get() == name).to_string()
+                                on:click=move |_| language.set(name)>{name}</button>
+                        }).collect_view()}
+                    </div>
+                </div>
+                <pre tabindex="0" aria-label="Request example"><code>{example}</code></pre>
+            </div>
+            <h3>"Request fields"</h3>
+            <dl>
+                <dt><code>"auth_key"</code></dt>
+                <dd>"Required string. The API key issued for this license."</dd>
+                <dt><code>"auth_device"</code></dt>
+                <dd>"Required string. The device ID bound to the key."</dd>
+                <dt><code>"rate_limit_usage"</code></dt>
+                <dd>"Optional number. Positive fractions are allowed. Omitted, zero, and negative values count as 1 unit."</dd>
+            </dl>
+        </section>
+        <section>
+            <h2>"Read the response"</h2>
+            <p>"A successful request deducts usage and returns "<code>"rate_limit_remaining"</code>
+                " rounded up to a whole number. The subscription, username, email, and expiry can be null."</p>
+            <div class="guide-sample">
+                <div class="guide-bar"><code><b>"200 OK"</b></code>"JSON"</div>
+                <pre tabindex="0" aria-label="Success response"><code>{SUCCESS}</code></pre>
+            </div>
+            <p>"Quota resets once the configured interval has elapsed since the last successful use. Administrators manage these settings in "
+                <a href="/subscriptions">"Subscriptions"</a>" and "<a href="/limits-interval">"Rate Limits"</a>"."</p>
+            <h3>"Errors"</h3>
+            <dl>
+                <dt>"401 Unauthorized"</dt>
+                <dd>"Check the key, device binding, revocation, and license or trial expiry."</dd>
+                <dt>"429 Too Many Requests"</dt>
+                <dd>"The requested usage exceeds the available quota. Wait for a reset or review the subscription."</dd>
+                <dt>"500 Internal Server Error"</dt>
+                <dd>"The server could not complete validation. Only the English error is available."</dd>
+            </dl>
+            <details>
+                <summary>"Example denial for an unknown key"</summary>
+                <p>"For 401 and 429 responses, use "<code>"error.en"</code>" or "<code>"error.id"</code>
+                    ". The fallback "<code>"message"</code>" repeats the English text."</p>
+                <pre tabindex="0" aria-label="Example denial"><code>{DENIED}</code></pre>
+            </details>
+        </section>
+    }
+}
+
+const CHALLENGE: &str = r#"{
+  "v": 3,
+  "product": "retailplay-addon",
+  "operation": "activate",
+  "client_nonce": "<32 random bytes as unpadded base64url>"
+}"#;
+
+const RENEWAL: &str = r#"{
+  "v": 3,
+  "product": "retailplay-addon",
+  "aud": "koentji",
+  "operation": "auth",
+  "method": "POST",
+  "path": "/v3/auth",
+  "request_id": "<32 random bytes as unpadded base64url>",
+  "client_nonce": "<nonce from the challenge request>",
+  "challenge_id": "<verified challenge ID>",
+  "installation_id": "<enrolled installation ID>"
+}"#;
+
+#[component]
+fn LeaseGuide() -> impl IntoView {
+    view! {
+        <section>
+            <h2>"Enroll an installation with v3"</h2>
+            <p class="guide-notice"><strong>"Disabled in production."</strong>
+                " Well-formed v3 requests return 503 while issuance is disabled. The steps below apply to an enabled trial."</p>
+            <p>"Start with an existing license, a trusted root key, and separate P-256 signing and encryption key pairs for the installation. Validation and recovery consume no business quota."</p>
+            <ol class="guide-flow">
+                <li>
+                    <h3><code>"GET /v3/keys"</code></h3>
+                    <p>"Verify the key manifest against the trusted root. Use the verified keys to check challenges and encrypt requests."</p>
+                </li>
+                <li>
+                    <h3><code>"POST /v3/challenge"</code></h3>
+                    <p>"Request a fresh challenge for each operation. Verify the signature, product, operation, nonce, and expiry before sending credentials. A challenge lasts at most 60 seconds."</p>
+                    <div class="guide-sample">
+                        <div class="guide-bar">"Activation challenge"<code>"application/json"</code></div>
+                        <pre tabindex="0" aria-label="Activation challenge request"><code>{CHALLENGE}</code></pre>
+                    </div>
+                </li>
+                <li>
+                    <h3><code>"POST /v3/activate"</code></h3>
+                    <p>"Include "<code>"license_key"</code>", "<code>"signing_jwk"</code>", and "<code>"encryption_jwk"</code>
+                        " with the challenge and request identifiers. Add "<code>"legacy_device"</code>" if the credential matches multiple devices. Use only public keys in the payload."</p>
+                    <p>"Sign the payload as a compact JWS and encrypt it as a compact JWE. Send the envelope as "<code>"application/jose"</code>"."</p>
+                    <p>"Decrypt and verify the enrollment response and match it to the request. Save the installation ID and first lease."</p>
+                </li>
+                <li>
+                    <h3><code>"POST /v3/auth"</code></h3>
+                    <p>"Renew with a fresh "<code>"auth"</code>" challenge and the installation ID. Sign with the registered key and encrypt as above. Omit the original credential, device ID, and public keys."</p>
+                    <details>
+                        <summary>"Renewal payload before signing and encryption"</summary>
+                        <pre tabindex="0" aria-label="Renewal claims"><code>{RENEWAL}</code></pre>
+                    </details>
+                    <p>"Verify the signed, encrypted lease and request identifiers before accepting it. A lease expires after at most five minutes or at license expiry, whichever comes first."</p>
+                </li>
+            </ol>
+        </section>
+        <section>
+            <h2>"Handle interruptions"</h2>
+            <dl>
+                <dt>"Retry"</dt>
+                <dd>"Retry the exact signed request bytes within ten minutes to replay the stored result. Its original expiry still applies."</dd>
+                <dt>"Recover"</dt>
+                <dd>"Use a fresh "<code>"recover"</code>" challenge and send the original credential and registered public keys to "<code>"/v3/activate"</code>
+                    ". The receipt restores the same installation ID. Call "<code>"/v3/auth"</code>" for a new lease."</dd>
+                <dt>"401 Unauthorized"</dt>
+                <dd>"Only a verified, signed and encrypted denial establishes a license decision. Generic JSON errors can also return 401."</dd>
+                <dt>"429 Too Many Requests"</dt>
+                <dd>"The service is throttling requests. The license quota is unaffected."</dd>
+            </dl>
+            <p>"Eligible licenses keep v1 and v2 access after enrollment. Choose the protocol explicitly. Never fall back automatically after a v3 failure."</p>
+        </section>
     }
 }
