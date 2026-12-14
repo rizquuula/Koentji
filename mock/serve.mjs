@@ -20,7 +20,7 @@ createServer((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
   const path = req.url.split('?')[0];
   if (path === '/docs' || path === '/docs/') {
-    return res.writeHead(302, { Location: '/quickstart' }).end();
+    return res.writeHead(302, { Location: '/quickstart?view=dto' }).end();
   }
   const file = pages.has(path) ? '/index.html' : path;
   if (!files.has(file)) return res.writeHead(404).end();

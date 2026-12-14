@@ -976,7 +976,7 @@ struct V3ErrorResponse {
     tag = "Auth v3 trial",
     summary = "Get the root-signed key manifest",
     responses(
-        (status = 200, description = "Root-signed manifest in compact JWS format", body = String, content_type = "application/jose"),
+        (status = 200, description = "Compact JWS with V3Manifest claims and V3ManifestKey entries", body = String, content_type = "application/jose"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
         (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
     )
@@ -992,7 +992,7 @@ async fn keys(data: Option<web::Data<Arc<V3Server>>>) -> Result<HttpResponse, V3
     summary = "Request a signed challenge",
     request_body = ChallengeInput,
     responses(
-        (status = 200, description = "Compact JWS challenge valid for up to 60 seconds", body = String, content_type = "application/jose"),
+        (status = 200, description = "Compact JWS containing V3Challenge claims, valid for up to 60 seconds", body = String, content_type = "application/jose"),
         (status = 400, description = "Invalid challenge JSON or fields", body = V3ErrorResponse),
         (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
@@ -1016,11 +1016,11 @@ async fn challenge(
     path = "/v3/activate",
     tag = "Auth v3 trial",
     summary = "Enroll or recover an installation",
-    request_body(content = String, content_type = "application/jose", description = "Compact JWE containing an installation-signed JWS. Use a challenge for `activate` or `recover`."),
+    request_body(content = String, content_type = "application/jose", description = "Compact JWE around a JWS with V3Activate or V3Recover claims. Use the matching challenge."),
     responses(
-        (status = 200, description = "Compact JWE containing a signed enrollment with its first lease or a signed recovery receipt", body = String, content_type = "application/jose"),
+        (status = 200, description = "Compact JWE around a signed V3Enrollment with a nested V3Lease or a signed V3Recovery without a lease", body = String, content_type = "application/jose"),
         (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
-        (status = 401, description = "Generic authorization error in JSON or signed policy denial in a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
+        (status = 401, description = "V3ErrorResponse JSON or signed V3Denial claims inside a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
         (status = 409, description = "Request conflicts with the license mapping, challenge, or stored request", body = V3ErrorResponse),
         (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
@@ -1044,11 +1044,11 @@ async fn activate(
     path = "/v3/auth",
     tag = "Auth v3 trial",
     summary = "Renew an installation lease",
-    request_body(content = String, content_type = "application/jose", description = "Compact JWE containing a JWS signed with the enrolled installation key. Use an `auth` challenge."),
+    request_body(content = String, content_type = "application/jose", description = "Compact JWE around V3Auth claims signed with the enrolled installation key. Use an `auth` challenge."),
     responses(
-        (status = 200, description = "Compact JWE containing a signed authorization lease", body = String, content_type = "application/jose"),
+        (status = 200, description = "Compact JWE containing signed V3Lease claims", body = String, content_type = "application/jose"),
         (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
-        (status = 401, description = "Generic authorization error in JSON or signed policy denial in a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
+        (status = 401, description = "V3ErrorResponse JSON or signed V3Denial claims inside a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
         (status = 409, description = "Request conflicts with the challenge or stored request", body = V3ErrorResponse),
         (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
@@ -1093,4 +1093,44 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .route("/activate", web::post().to(activate))
             .route("/auth", web::post().to(auth)),
     );
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+
+    #[test]
+    fn documented_operations_pass_the_server_input_validator() {
+        let schemas = crate::auth_contracts::schemas(true);
+        for (name, path) in [
+            ("V3Activate", "/v3/activate"),
+            ("V3Recover", "/v3/activate"),
+            ("V3Auth", "/v3/auth"),
+        ] {
+            let model = &schemas[name];
+            let mut payload = json!({});
+            for field in model["required"].as_array().unwrap() {
+                let key = field.as_str().unwrap();
+                let property = &model["properties"][key];
+                payload[key] = match property["enum"].get(0) {
+                    Some(value) => value.clone(),
+                    None if property["$ref"].is_string() => json!({}),
+                    None => json!(random_id()),
+                };
+            }
+            // This checks the DTO and operation rules before cryptographic verification.
+            let request: OperationInput = serde_json::from_value(payload).unwrap();
+            request.validate(path).unwrap();
+        }
+        let challenge = &schemas["ChallengeInput"]["properties"];
+        let input: ChallengeInput = serde_json::from_value(json!({
+            "v": challenge["v"]["enum"][0], "product": challenge["product"]["enum"][0],
+            "operation": challenge["operation"]["enum"][0], "client_nonce": random_id(),
+        }))
+        .unwrap();
+        assert_eq!(input.v, 3);
+        assert_eq!(input.product, PRODUCT);
+        assert!(valid_operation(&input.operation));
+        assert!(nonce(&input.client_nonce));
+    }
 }

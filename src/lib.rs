@@ -5,6 +5,7 @@ pub mod app;
 #[cfg(feature = "ssr")]
 pub mod application;
 pub mod auth;
+pub mod auth_contracts;
 #[cfg(feature = "ssr")]
 pub mod clickhouse_db;
 #[cfg(feature = "ssr")]

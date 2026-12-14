@@ -1,3 +1,4 @@
+use super::dto::DtoReference;
 use crate::ui::shell::layout::Layout;
 use leptos::prelude::*;
 use leptos_router::hooks::query_signal;
@@ -5,6 +6,8 @@ use leptos_router::hooks::query_signal;
 #[component]
 pub fn QuickstartPage() -> impl IntoView {
     let (version, _) = query_signal::<String>("version");
+    let (mode, _) = query_signal::<String>("view");
+    let reference = move || mode.get().as_deref() == Some("dto");
     let language = RwSignal::new("cURL");
     let selected = move || match version.get().as_deref() {
         Some("v2") => "v2",
@@ -23,7 +26,7 @@ pub fn QuickstartPage() -> impl IntoView {
                 <p>"Choose your authentication version."</p>
                 <nav class="guide-versions" aria-label="Authentication version">
                     {versions.into_iter().map(|(id, name, detail)| view! {
-                        <a href=format!("/quickstart?version={id}")
+                        <a href=move || format!("/quickstart?version={id}{}", if reference() { "&view=dto" } else { "" })
                             aria-current=move || (selected() == id).then_some("page")>
                             <strong>{id}</strong>
                             <span>{name}</span>
@@ -31,9 +34,16 @@ pub fn QuickstartPage() -> impl IntoView {
                         </a>
                     }).collect_view()}
                 </nav>
-                {move || match selected() {
-                    "v3" => view! { <LeaseGuide/> }.into_any(),
-                    version => view! { <KeyGuide version=version language=language/> }.into_any(),
+                <nav class="guide-modes" aria-label="Documentation">
+                    <a href=move || format!("/quickstart?version={}", selected())
+                        aria-current=move || (!reference()).then_some("page")>"Guide"</a>
+                    <a href=move || format!("/quickstart?version={}&view=dto", selected())
+                        aria-current=move || reference().then_some("page")>"DTO reference"</a>
+                </nav>
+                {move || match (selected(), reference()) {
+                    (version, true) => view! { <DtoReference version=version/> }.into_any(),
+                    ("v3", false) => view! { <LeaseGuide/> }.into_any(),
+                    (version, false) => view! { <KeyGuide version=version language=language/> }.into_any(),
                 }}
             </div>
         </Layout>

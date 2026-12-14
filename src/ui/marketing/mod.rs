@@ -2,6 +2,7 @@
 //! and the quickstart guide for API integrators.
 
 pub mod about;
+mod dto;
 pub mod landing;
 pub mod privacy;
 pub mod quickstart;

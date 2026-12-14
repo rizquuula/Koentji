@@ -6,4 +6,5 @@ pub mod key_row;
 pub mod key_table;
 pub mod page;
 
+pub(crate) use clipboard::CopyButton;
 pub use page::KeysPage;

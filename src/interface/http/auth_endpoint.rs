@@ -83,7 +83,7 @@ pub struct AuthError {
         (status = 401, description = "Key invalid, device mismatch, key revoked or expired, or free trial ended", body = AuthError),
         (status = 413, description = "JSON request body too large", body = String, content_type = "text/plain"),
         (status = 429, description = "Business quota exceeded", body = AuthError),
-        (status = 500, description = "Internal server error", body = AuthError),
+        (status = 500, description = "Internal server error", body = ref("#/components/schemas/AuthServerError")),
     )
 )]
 #[actix_web::post("/v1/auth")]
@@ -109,7 +109,7 @@ pub async fn auth_endpoint(
         (status = 401, description = "Key invalid, device mismatch, key revoked or expired, or free trial ended", body = AuthError),
         (status = 413, description = "JSON request body too large", body = String, content_type = "text/plain"),
         (status = 429, description = "Business quota exceeded", body = AuthError),
-        (status = 500, description = "Internal server error", body = AuthError),
+        (status = 500, description = "Internal server error", body = ref("#/components/schemas/AuthServerError")),
     )
 )]
 #[actix_web::post("/v2/auth")]

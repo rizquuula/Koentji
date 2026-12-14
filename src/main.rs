@@ -4,6 +4,8 @@
 use utoipa::OpenApi;
 
 #[cfg(feature = "ssr")]
+use koentji::auth_contracts::AuthModels;
+#[cfg(feature = "ssr")]
 use koentji::interface::http::auth_endpoint::{
     auth_endpoint, auth_endpoint_v2, AuthError, AuthRequest, AuthResponse, AuthResponseData,
 };
@@ -24,7 +26,7 @@ use koentji::interface::http::health::{healthz, readyz, version};
 
 V3 JOSE responses include `Cache-Control: no-store`. Send v3 requests without a `Content-Encoding` header.
 
-Read the Quickstart for [v1](/quickstart?version=v1), [v2](/quickstart?version=v2), or [v3](/quickstart?version=v3)."
+See the [Quickstart](/quickstart) or copy the complete DTOs for [v1](/quickstart?version=v1&view=dto), [v2](/quickstart?version=v2&view=dto), or [v3](/quickstart?version=v3&view=dto). Decoded v3 schemas describe the contents of JOSE messages. The HTTP body remains a compact string for JOSE media types."
     ),
     paths(
         koentji::interface::http::auth_endpoint::auth_endpoint,
@@ -35,6 +37,7 @@ Read the Quickstart for [v1](/quickstart?version=v1), [v2](/quickstart?version=v
         koentji::auth_v3::auth,
     ),
     components(schemas(AuthRequest, AuthResponse, AuthResponseData, AuthError)),
+    modifiers(&AuthModels),
     tags(
         (name = "Authentication", description = "API key and device ID authentication for v1 and v2"),
         (name = "Auth v3 trial", description = "Challenge, enrollment, recovery, and lease renewal for v3 installations"),
@@ -45,6 +48,34 @@ struct ApiDoc;
 #[cfg(all(test, feature = "ssr"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn openapi_preserves_reference_fields_and_nested_models() {
+        let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+        let schemas = &spec["components"]["schemas"];
+        for v3 in [false, true] {
+            let models = koentji::auth_contracts::schemas(v3);
+            for (name, model) in models.as_object().unwrap() {
+                let actual = &schemas[name];
+                assert_eq!(actual["required"], model["required"], "{name}");
+                for (key, field) in model["properties"].as_object().unwrap() {
+                    let published = &actual["properties"][key];
+                    for (attr, value) in field.as_object().unwrap() {
+                        assert_eq!(&published[attr], value, "{name}.{key}.{attr}");
+                    }
+                }
+            }
+        }
+        let errors = &spec["paths"]["/v1/auth"]["post"]["responses"];
+        assert_eq!(
+            errors["500"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/AuthServerError"
+        );
+        assert_eq!(
+            errors["401"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/AuthError"
+        );
+    }
 
     #[test]
     fn openapi_preserves_the_legacy_auth_alias() {

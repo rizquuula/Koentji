@@ -19,7 +19,7 @@ One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the
 Run `make mock` and open [the local dashboard](http://127.0.0.1:17431/dashboard).
 The preview opens directly with 36 fictional keys. You can also visit [the landing page](http://127.0.0.1:17431/)
 or [the sign-in screen](http://127.0.0.1:17431/login) with its prefilled sample account.
-The mock redirects `/docs/` to the [versioned Quickstart](http://127.0.0.1:17431/quickstart).
+The mock redirects `/docs/` to the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
 Its examples are read-only and require no authentication service.
 
 - Try key creation, editing, revocation, quota resets, subscription tiers and rate limits.
@@ -55,6 +55,10 @@ make dev                      # cargo leptos watch + tailwind
 Open <http://localhost:3000>.
 
 ## Public API
+
+Open the DTO reference for [v1](http://localhost:3000/quickstart?version=v1&view=dto), [v2](http://localhost:3000/quickstart?version=v2&view=dto), or [v3](http://localhost:3000/quickstart?version=v3&view=dto). Each version lists field types, required and nullable values, and nested models. **Copy TypeScript** copies all interfaces for that version. The same models appear in `components.schemas` at [the local OpenAPI endpoint](http://localhost:3000/api-docs/openapi.json).
+
+V3 types describe decoded claims and JOSE headers. Use a JSON body for the challenge and compact JOSE strings for activation, recovery, and renewal. The manifest request has no body.
 
 | Quickstart on the local server | Authentication | Successful result | Business quota |
 | --- | --- | --- | --- |
