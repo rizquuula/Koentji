@@ -1,22 +1,21 @@
 use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::{AuthenticationKey, CreateKeyRequest, UpdateKeyRequest};
 use crate::server::subscription_service::list_subscription_types;
-use crate::ui::design::toast::use_toast;
-use crate::ui::design::{Button, ButtonType, ButtonVariant, Input, Stack, Toggle};
+use crate::ui::design::{Button, ButtonType, ButtonVariant, Input, Toggle};
 use leptos::prelude::*;
 
 #[component]
 pub fn KeyForm(
     #[prop(optional)] editing: Option<AuthenticationKey>,
-    #[prop(into)] on_submit: Callback<()>,
+    #[prop(into)] on_submit: Callback<AuthenticationKey>,
     #[prop(into)] on_cancel: Callback<()>,
 ) -> impl IntoView {
     let is_editing = editing.is_some();
-    let key = editing.clone();
+    let key = editing;
 
     // The datetime-local field is entered/displayed in the viewer's local zone.
-    // KeyForm only mounts on client interaction (after the tz Effect has set the
-    // real offset), so an untracked read at construction is correct here.
+    // Existing expiration values are filled only when an edit opens on the
+    // client, after the timezone offset is available.
     let tz_offset = crate::ui::tz::use_tz_offset();
 
     let subs_resource = Resource::new(|| (), |_| list_subscription_types());
@@ -42,11 +41,8 @@ pub fn KeyForm(
             .map(|id| id.to_string())
             .unwrap_or_default(),
     );
-    let rate_limit = RwSignal::new(
-        key.as_ref()
-            .map(|k| k.rate_limit_daily.to_string())
-            .unwrap_or_else(|| "6000".to_string()),
-    );
+    let initial_rate_limit = key.as_ref().map(|k| k.rate_limit_daily).unwrap_or(6000.0);
+    let rate_limit = RwSignal::new(initial_rate_limit.to_string());
     let expired_at = RwSignal::new(
         key.as_ref()
             .and_then(|k| {
@@ -59,10 +55,10 @@ pub fn KeyForm(
             .unwrap_or_default(),
     );
     let submitting = RwSignal::new(false);
+    let submit_error = RwSignal::new(None::<String>);
     let unclaimed = RwSignal::new(false);
     // Holds what the admin typed, so toggling back off restores it.
     let stashed_device_id = RwSignal::new(String::new());
-    let toast = use_toast();
 
     // An explicit callback rather than an Effect: the swap must run only on a
     // real flip, never on mount, and must stay ordered against the stash.
@@ -79,7 +75,11 @@ pub fn KeyForm(
 
     let handle_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if submitting.get_untracked() {
+            return;
+        }
         submitting.set(true);
+        submit_error.set(None);
 
         let device_id = device_id.get();
         let username = username.get();
@@ -97,52 +97,47 @@ pub fn KeyForm(
         };
 
         let st_id: Option<i32> = subscription_type_id_val.parse().ok();
+        let username = (!username.trim().is_empty()).then_some(username);
+        let email = (!email.trim().is_empty()).then_some(email);
+        let changed_username = key.as_ref().is_some_and(|k| k.username != username);
+        let changed_email = key.as_ref().is_some_and(|k| k.email != email);
 
         leptos::task::spawn_local(async move {
-            let result = if is_editing {
+            let result = if let Some(id) = editing_id {
                 let req = UpdateKeyRequest {
                     device_id: Some(device_id),
-                    username: if username.is_empty() {
-                        None
-                    } else {
-                        Some(username)
-                    },
-                    email: if email.is_empty() { None } else { Some(email) },
-                    subscription: None, // derived from subscription_type_id on server
-                    subscription_type_id: st_id,
-                    rate_limit_daily: rate_limit.parse().ok(),
-                    expired_at: expired_at.clone(),
-                };
-                crate::server::key_service::update_key(editing_id.unwrap(), req)
-                    .await
-                    .map(|_| ())
-            } else {
-                let req = CreateKeyRequest {
-                    device_id,
-                    username: if username.is_empty() {
-                        None
-                    } else {
-                        Some(username)
-                    },
-                    email: if email.is_empty() { None } else { Some(email) },
+                    clear_username: changed_username && username.is_none(),
+                    clear_email: changed_email && email.is_none(),
+                    username: username.filter(|_| changed_username),
+                    email: email.filter(|_| changed_email),
                     subscription: None, // derived from subscription_type_id on server
                     subscription_type_id: st_id,
                     rate_limit_daily: rate_limit.parse().ok(),
                     expired_at,
                 };
-                crate::server::key_service::create_key(req)
-                    .await
-                    .map(|_| ())
+                crate::server::key_service::update_key(id, req).await
+            } else {
+                let req = CreateKeyRequest {
+                    device_id,
+                    username,
+                    email,
+                    subscription: None, // derived from subscription_type_id on server
+                    subscription_type_id: st_id,
+                    rate_limit_daily: rate_limit.parse().ok(),
+                    expired_at,
+                };
+                crate::server::key_service::create_key(req).await
             };
 
-            submitting.set(false);
+            let _ = submitting.try_set(false);
             match result {
-                Ok(()) => on_submit.run(()),
-                Err(err) => toast.error(&format!(
-                    "Failed to {} key: {}",
-                    if is_editing { "update" } else { "create" },
-                    err
-                )),
+                Ok(key) => on_submit.run(key),
+                Err(err) => {
+                    let _ = submit_error.try_set(Some(format!(
+                        "Failed to {} key. {err}",
+                        if is_editing { "update" } else { "create" },
+                    )));
+                }
             }
         });
     };
@@ -153,8 +148,8 @@ pub fn KeyForm(
     let readonly_rate = Signal::derive(move || !is_editing);
 
     view! {
-        <form on:submit=handle_submit>
-            <Stack>
+        <form class="keys-form" on:submit=handle_submit>
+            <div class="keys-form-fields">
                 <div>
                     <label for="key-device-id" class="block text-sm font-medium text-ink-body mb-1">"Device ID *"</label>
                     <Input
@@ -173,22 +168,22 @@ pub fn KeyForm(
                             label="Leave unclaimed — bind on first use"
                             on_change=on_unclaimed_change
                         />
-                        <p class="text-xs text-ink-disabled mt-1">
+                        <p class="keys-form-hint">
                             "The key binds to the first device that authenticates with it."
                         </p>
                     })}
                 </div>
                 <div>
-                    <label for="key-username" class="block text-sm font-medium text-ink-body mb-1">"Username"</label>
+                    <label for="key-username" class="block text-sm font-medium text-ink-body mb-1">"Username "<span class="keys-form-hint">"(optional)"</span></label>
                     <Input id="key-username" value=username />
                 </div>
                 <div>
-                    <label for="key-email" class="block text-sm font-medium text-ink-body mb-1">"Email"</label>
+                    <label for="key-email" class="block text-sm font-medium text-ink-body mb-1">"Email "<span class="keys-form-hint">"(optional)"</span></label>
                     <Input id="key-email" value=email input_type="email" />
                 </div>
                 <div>
                     <label for="key-subscription" class="block text-sm font-medium text-ink-body mb-1">"Subscription"</label>
-                    <Suspense fallback=|| view! { <span class="text-ink-disabled">"Loading..."</span> }>
+                    <Suspense fallback=|| view! { <span class="keys-form-hint">"Loading subscriptions…"</span> }>
                         {move || subs_resource.get().map(|result| {
                             match result {
                                 Ok(subs) => {
@@ -196,11 +191,11 @@ pub fn KeyForm(
                                     let on_sub_change = move |ev: leptos::ev::Event| {
                                         let val = event_target_value(&ev);
                                         subscription_type_id.set(val.clone());
-                                        if let Ok(id) = val.parse::<i32>() {
-                                            if let Some(sub) = subs_for_change.iter().find(|s| s.id == id) {
-                                                rate_limit.set(sub.rate_limit_amount.to_string());
-                                            }
-                                        }
+                                        let amount = val.parse::<i32>().ok()
+                                            .and_then(|id| subs_for_change.iter().find(|sub| sub.id == id))
+                                            .map(|sub| sub.rate_limit_amount)
+                                            .unwrap_or(initial_rate_limit);
+                                        rate_limit.set(amount.to_string());
                                     };
                                     view! {
                                         <select
@@ -209,7 +204,7 @@ pub fn KeyForm(
                                             prop:value=move || subscription_type_id.get()
                                             on:change=on_sub_change
                                         >
-                                            <option value="">"Select..."</option>
+                                            <option value="">{if is_editing { "Keep current subscription" } else { "No subscription" }}</option>
                                             {subs.into_iter().map(|sub| {
                                                 let val = sub.id.to_string();
                                                 view! {
@@ -236,15 +231,18 @@ pub fn KeyForm(
                         step="any"
                         readonly=readonly_rate
                     />
-                    <p class="text-xs text-ink-disabled mt-1">
-                        {if is_editing { "Override rate limit if needed." } else { "Determined by subscription." }}
+                    <p class="keys-form-hint">
+                        {if is_editing { "You can override the subscription limit for this key." } else { "Uses the subscription limit, or 6,000 without a subscription." }}
                     </p>
                 </div>
                 <div>
-                    <label for="key-expired-at" class="block text-sm font-medium text-ink-body mb-1">"Expiration Date"</label>
+                    <label for="key-expired-at" class="block text-sm font-medium text-ink-body mb-1">"Expiration Date "<span class="keys-form-hint">"(optional)"</span></label>
                     <Input id="key-expired-at" value=expired_at input_type="datetime-local" />
                 </div>
-                <div class="flex justify-end space-x-3 pt-4 border-t">
+                {move || submit_error.get().map(|error| view! {
+                    <p class="keys-form-error" role="alert">{error}</p>
+                })}
+                <div class="keys-form-actions">
                     <Button
                         variant=ButtonVariant::Secondary
                         on_click=Callback::new(move |_| on_cancel.run(()))
@@ -256,10 +254,15 @@ pub fn KeyForm(
                         button_type=ButtonType::Submit
                         disabled=Signal::derive(move || submitting.get())
                     >
-                        {if is_editing { "Update Key" } else { "Create Key" }}
+                        {move || match (is_editing, submitting.get()) {
+                            (true, true) => "Saving…",
+                            (true, false) => "Update Key",
+                            (false, true) => "Creating…",
+                            (false, false) => "Create Key",
+                        }}
                     </Button>
                 </div>
-            </Stack>
+            </div>
         </form>
     }
 }

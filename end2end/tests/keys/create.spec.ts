@@ -30,4 +30,29 @@ test.describe('create key modal', () => {
     const count = await withDb((c) => countKeysByDevice(c, DEVICE_ID));
     expect(count).toBe(1);
   });
+
+  test('creation keeps the current filter and provides a copy action', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'clipboard read needs chromium permissions');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    await page.goto('/keys?search=unrelated-device&create=true');
+    const dialog = page.getByRole('dialog', { name: 'Create New API Key' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel(/Device ID/).fill(DEVICE_ID);
+    await dialog.getByRole('button', { name: 'Create Key', exact: true }).click();
+
+    const notice = page.getByRole('region', { name: 'New API key' });
+    await expect(notice.getByRole('heading', { name: 'API key created' })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/keys\?search=unrelated-device$/);
+    await expect(page.getByRole('cell', { name: DEVICE_ID })).toHaveCount(0);
+
+    const { rows: [created] } = await withDb((c) => c.query<{ key: string }>(
+      'SELECT key FROM authentication_keys WHERE device_id = $1',
+      [DEVICE_ID],
+    ));
+    await notice.getByRole('button', { name: 'Copy new API key' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(created.key);
+    await expect(notice).not.toContainText(created.key);
+  });
 });

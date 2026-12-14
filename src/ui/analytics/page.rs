@@ -4,11 +4,11 @@ use crate::server::analytics_service::{
 };
 use crate::ui::analytics::panels::{
     render_analytics_charts, render_usage_chart, DenialReasonsPanel, LatencyPanel, TrafficPanel,
-    UsagePanel,
+    UsageChart,
 };
 use crate::ui::analytics::summary_cards::SummaryCards;
 use crate::ui::analytics::tables::{key_label, BusiestKeysTable, QuotaPressureTable};
-use crate::ui::design::select::Select;
+use crate::ui::design::{Button, ButtonVariant, PageHeader, Select};
 use crate::ui::shell::layout::Layout;
 use leptos::prelude::*;
 
@@ -56,35 +56,25 @@ pub fn AnalyticsPage() -> impl IntoView {
         |(r, g, k)| get_rate_limit_usage(r, parse_key_id(k), g),
     );
 
-    // Last-good snapshot, paired with the range it was fetched under. Panels
-    // render from this rather than directly from the Resource so the periodic
-    // auto-refetch (which re-arms Suspense's fallback) doesn't blank the page
-    // on every tick — Suspense only gates the very first load, while this
-    // signal keeps the previous data on screen until the new one arrives.
-    let last_good = RwSignal::new(None::<(AnalyticsRange, AnalyticsSnapshot)>);
-    let last_good_usage = RwSignal::new(None::<RateLimitUsageSnapshot>);
+    // Keep the last successful report visible during polling and transient failures.
+    let last_good = RwSignal::new(None::<AnalyticsSnapshot>);
 
-    // When the snapshot resolves Ok, stash it and hand it to the Chart.js
-    // bridge. Mirrors the dashboard's `Effect::new` + `render_charts` pattern;
-    // re-runs on range switches and refetches (the bridge destroys the prior
-    // canvas before re-create).
     Effect::new(move || {
         if let Some(Ok(snap)) = snapshot.get() {
-            let r = range.get_untracked();
-            render_analytics_charts(&snap, r == AnalyticsRange::Last24h);
-            last_good.set(Some((r, snap)));
+            render_analytics_charts(&snap, range.get_untracked() == AnalyticsRange::Last24h);
+            last_good.set(Some(snap));
         }
     });
 
-    // Bridge usage snapshot → JS chart renderer.
-    Effect::new(move || {
-        if let Some(Ok(snap)) = usage_resource.get() {
-            let r = range.get_untracked();
-            render_usage_chart(&snap, r == AnalyticsRange::Last24h);
-            last_good_usage.set(Some(snap));
-        }
-    });
+    #[cfg(any(feature = "hydrate", feature = "csr"))]
+    on_cleanup(crate::ui::analytics::panels::clear_analytics_charts);
 
+    let report = Signal::derive(move || {
+        snapshot
+            .get()
+            .and_then(Result::ok)
+            .or_else(|| last_good.get())
+    });
     // Auto-refresh: tick at the admin-chosen cadence and refetch, skipping
     // ticks while the tab is hidden so background tabs don't hammer ClickHouse.
     // The interval is rebuilt whenever `refresh_secs` changes — the prior
@@ -124,20 +114,20 @@ pub fn AnalyticsPage() -> impl IntoView {
     });
     on_cleanup(clear_timer);
 
-    let button_class = move |r: AnalyticsRange| {
-        if range.get() == r {
-            "px-3 py-1.5 text-sm font-medium rounded-lg bg-blue-600 text-white transition-colors duration-quick"
-        } else {
-            "px-3 py-1.5 text-sm font-medium rounded-lg bg-white text-gray-700 hover:bg-gray-100 border transition-colors duration-quick"
-        }
+    let retry = move |_| {
+        snapshot.refetch();
+        usage_resource.refetch();
     };
-
-    let class_24h = move || button_class(AnalyticsRange::Last24h);
-    let class_7d = move || button_class(AnalyticsRange::Last7d);
-    let class_30d = move || button_class(AnalyticsRange::Last30d);
-
-    // Shared look for the two dropdowns so they sit flush with the range pills.
-    const CONTROL_CLASS: &str = "px-3 py-1.5 text-sm font-medium rounded-lg bg-white text-gray-700 border focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
+    let totals = Signal::derive(move || {
+        report.get().map_or((0, 0), |snap| {
+            let allowed = snap.summary.total.saturating_sub(snap.summary.denied);
+            (allowed, snap.summary.denied)
+        })
+    });
+    let has_latency =
+        Signal::derive(move || report.get().is_some_and(|s| s.summary.p95_us.is_some()));
+    let has_denials =
+        Signal::derive(move || report.get().is_some_and(|s| !s.denial_reasons.is_empty()));
 
     // When the picked granularity is too fine for the window it's coerced up
     // (see `effective_bucket_seconds`); tell the admin what they're actually
@@ -157,141 +147,190 @@ pub fn AnalyticsPage() -> impl IntoView {
 
     view! {
         <Layout active_tab="analytics">
-            <div class="space-y-6">
-                <div class="flex items-start justify-between gap-4 flex-wrap">
-                    <h1 class="text-2xl font-bold text-gray-900">"Analytics"</h1>
-                    <div class="flex flex-col items-end gap-2">
-                        <div class="flex items-center space-x-2 flex-wrap gap-y-2 justify-end">
-                            <button class=class_24h on:click=move |_| range.set(AnalyticsRange::Last24h)>"24 Hours"</button>
-                            <button class=class_7d on:click=move |_| range.set(AnalyticsRange::Last7d)>"7 Days"</button>
-                            <button class=class_30d on:click=move |_| range.set(AnalyticsRange::Last30d)>"30 Days"</button>
-
-                            // Bucket granularity — independent of the window above.
-                            <label class="text-sm font-medium text-gray-500 ml-2">"Bucket"</label>
-                            <select
-                                class=CONTROL_CLASS
-                                aria-label="Bucket granularity"
-                                prop:value=move || granularity.get().as_value().to_string()
-                                on:change=move |ev| granularity.set(
-                                    TimeGranularity::from_value(&event_target_value(&ev))
-                                )
-                            >
-                                {TimeGranularity::ALL.into_iter().map(|g| view! {
-                                    <option value=g.as_value()>{g.label()}</option>
-                                }).collect::<Vec<_>>()}
-                            </select>
-
-                            // Auto-refresh cadence — "Off" stops polling entirely.
-                            <label class="text-sm font-medium text-gray-500 ml-2">"Refresh"</label>
-                            <select
-                                class=CONTROL_CLASS
-                                aria-label="Auto-refresh interval"
-                                prop:value=move || refresh_secs.get().to_string()
-                                on:change=move |ev| refresh_secs.set(
-                                    event_target_value(&ev).parse::<u64>().unwrap_or(DEFAULT_REFRESH_SECS)
-                                )
-                            >
-                                {REFRESH_OPTIONS.into_iter().map(|(label, secs)| view! {
-                                    <option value=secs.to_string()>{label}</option>
-                                }).collect::<Vec<_>>()}
-                            </select>
-                        </div>
-                        {move || coercion_note().map(|note| view! {
-                            <p class="text-xs text-amber-600">{note}</p>
-                        })}
+            <div class="management-page analytics-view">
+                <div class="management-header">
+                    <PageHeader
+                        title="Analytics"
+                        subtitle="Monitor authentication traffic, latency, and rate-limit usage."
+                    />
+                </div>
+                <div class="management-card analytics-controls">
+                    <div class="analytics-range" role="group" aria-label="Time window">
+                        <button
+                            type="button"
+                            aria-pressed=move || (range.get() == AnalyticsRange::Last24h).to_string()
+                            on:click=move |_| range.set(AnalyticsRange::Last24h)
+                        >"24 Hours"</button>
+                        <button
+                            type="button"
+                            aria-pressed=move || (range.get() == AnalyticsRange::Last7d).to_string()
+                            on:click=move |_| range.set(AnalyticsRange::Last7d)
+                        >"7 Days"</button>
+                        <button
+                            type="button"
+                            aria-pressed=move || (range.get() == AnalyticsRange::Last30d).to_string()
+                            on:click=move |_| range.set(AnalyticsRange::Last30d)
+                        >"30 Days"</button>
                     </div>
+                    <label class="analytics-control" for="analytics-bucket">
+                        "Bucket"
+                        <select
+                            id="analytics-bucket"
+                            class="rounded-control border px-3 py-1.5"
+                            aria-label="Bucket granularity"
+                            prop:value=move || granularity.get().as_value().to_string()
+                            on:change=move |ev| granularity.set(
+                                TimeGranularity::from_value(&event_target_value(&ev))
+                            )
+                        >
+                            {TimeGranularity::ALL.into_iter().map(|g| view! {
+                                <option value=g.as_value()>{g.label()}</option>
+                            }).collect::<Vec<_>>()}
+                        </select>
+                    </label>
+                    <label class="analytics-control" for="analytics-refresh">
+                        "Auto-refresh"
+                        <select
+                            id="analytics-refresh"
+                            class="rounded-control border px-3 py-1.5"
+                            aria-label="Auto-refresh interval"
+                            prop:value=move || refresh_secs.get().to_string()
+                            on:change=move |ev| refresh_secs.set(
+                                event_target_value(&ev).parse::<u64>().unwrap_or(DEFAULT_REFRESH_SECS)
+                            )
+                        >
+                            {REFRESH_OPTIONS.into_iter().map(|(label, secs)| view! {
+                                <option value=secs.to_string()>{label}</option>
+                            }).collect::<Vec<_>>()}
+                        </select>
+                    </label>
+                    {move || coercion_note().map(|note| view! {
+                        <p class="analytics-note" role="status">{note}</p>
+                    })}
                 </div>
 
-                // `Transition`, not `Suspense`: the page auto-refetches every
-                // 30s, and `Suspense` re-arms its fallback on every pending
-                // read — flashing the spinner and tearing down the Chart.js
-                // canvases on each tick. `Transition` shows the fallback only
-                // on the first load and keeps the current panels on screen
-                // while a refetch is in flight.
                 <Transition fallback=|| view! {
-                    <div class="flex justify-center py-12">
-                        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                    </div>
+                    <div class="management-state management-card" role="status">"Loading analytics…"</div>
                 }>
-                    // Read the Resource so the Transition knows when the first
-                    // load resolves, but render panels from `last_good`. An
-                    // initial error surfaces here; refetch errors leave the
-                    // last-good data on screen.
-                    {move || snapshot.get().and_then(|r| match r {
-                        Ok(_) => last_good.get().map(|(_, snap)| {
-                            let allowed: u64 = snap.traffic.iter().map(|b| b.allowed).sum();
-                            let denied: u64 = snap.traffic.iter().map(|b| b.denied).sum();
-                            let has_denials = !snap.denial_reasons.is_empty();
-                            let busiest_keys = snap.busiest_keys.clone();
-                            let quota_pressure = snap.quota_pressure.clone();
-                            let summary = snap.summary.clone();
-                            view! {
-                                <SummaryCards summary=summary/>
-                                <TrafficPanel/>
-                                <div class="flex space-x-6 text-sm">
-                                    <span class="text-gray-700">
-                                        <span class="inline-block w-3 h-3 rounded-sm bg-green-500 mr-2"></span>
-                                        {format!("Allowed: {allowed}")}
-                                    </span>
-                                    <span class="text-gray-700">
-                                        <span class="inline-block w-3 h-3 rounded-sm bg-red-600 mr-2"></span>
-                                        {format!("Denied: {denied}")}
-                                    </span>
-                                </div>
-                                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                    <LatencyPanel/>
-                                    <DenialReasonsPanel has_denials=has_denials/>
-                                </div>
-                                // Usage chart with per-key filter dropdown.
-                                {move || {
-                                    let usage_snap = last_good_usage.get();
-                                    let has_data = usage_snap
-                                        .as_ref()
-                                        .map(|s| s.buckets.iter().any(|b| b.usage > 0.0))
-                                        .unwrap_or(false);
-                                    let available_keys = usage_snap
-                                        .map(|s| s.available_keys)
-                                        .unwrap_or_default();
-                                    view! {
-                                        <div class="space-y-3">
-                                            <div class="flex items-center space-x-3">
-                                                // `for`/`id` pair, or the select
-                                                // has no accessible name.
-                                                <label
-                                                    for="analytics-key-filter"
-                                                    class="text-sm font-medium text-gray-700 whitespace-nowrap"
-                                                >
-                                                    "Filter by user"
-                                                </label>
-                                                <div class="w-64">
-                                                    <Select value=selected_key id="analytics-key-filter">
-                                                        <option value="">"All users"</option>
-                                                        {available_keys.into_iter().map(|k| {
-                                                            let label = key_label(k.username.as_deref(), &k.auth_key);
-                                                            let val = k.auth_key_id.to_string();
-                                                            view! {
-                                                                <option value=val>{label}</option>
-                                                            }
-                                                        }).collect::<Vec<_>>()}
-                                                    </Select>
-                                                </div>
-                                            </div>
-                                            <UsagePanel has_data=has_data/>
-                                        </div>
-                                    }
-                                }}
-                                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                    <BusiestKeysTable rows=busiest_keys/>
-                                    <QuotaPressureTable rows=quota_pressure/>
-                                </div>
-                            }.into_any()
-                        }),
-                        Err(e) => Some(view! {
-                            <p class="text-sm text-red-600">{format!("Failed to load: {e}")}</p>
-                        }.into_any()),
+                    {move || matches!(snapshot.get(), Some(Err(_))).then(|| view! {
+                        <div class="management-state management-card" role="alert">
+                            <h2>"Failed to load analytics"</h2>
+                            {move || report.get().is_some().then(|| view! { <p>"Showing the last available report."</p> })}
+                            <Button
+                                variant=ButtonVariant::Secondary
+                                on_click=Callback::new(retry)
+                            >"Try again"</Button>
+                        </div>
                     })}
+                    <Show when=move || report.get().is_some()>
+                        <div class="analytics-report">
+                            {move || report.get().map(|snap| view! { <SummaryCards summary=snap.summary/> })}
+                            <TrafficPanel totals=totals/>
+                            <div class="analytics-group">
+                                <LatencyPanel has_latency=has_latency/>
+                                <DenialReasonsPanel has_denials=has_denials/>
+                            </div>
+                            <UsageReport resource=usage_resource range=range selected_key=selected_key/>
+                            <div class="analytics-group analytics-table-group">
+                                {move || report.get().map(|snap| view! {
+                                    <BusiestKeysTable rows=snap.busiest_keys/>
+                                    <QuotaPressureTable rows=snap.quota_pressure/>
+                                })}
+                            </div>
+                        </div>
+                    </Show>
                 </Transition>
             </div>
         </Layout>
+    }
+}
+
+#[component]
+fn UsageReport(
+    resource: Resource<Result<RateLimitUsageSnapshot, ServerFnError>>,
+    range: RwSignal<AnalyticsRange>,
+    selected_key: RwSignal<String>,
+) -> impl IntoView {
+    let last_good = RwSignal::new(None::<RateLimitUsageSnapshot>);
+    Effect::new(move || {
+        if let Some(Ok(snap)) = resource.get() {
+            render_usage_chart(&snap, range.get_untracked() == AnalyticsRange::Last24h);
+            last_good.set(Some(snap));
+        }
+    });
+
+    let report = Signal::derive(move || {
+        resource
+            .get()
+            .and_then(Result::ok)
+            .or_else(|| last_good.get())
+    });
+    let key_options = Memo::new(move |previous: Option<&Vec<(String, String)>>| {
+        let selected = selected_key.get();
+        let mut options = report.get().map_or_else(Vec::new, |snap| {
+            snap.available_keys
+                .into_iter()
+                .map(|key| {
+                    let label = key_label(key.username.as_deref(), &key.auth_key);
+                    (key.auth_key_id.to_string(), label)
+                })
+                .collect()
+        });
+        // Keep a selected key visible when the new window has no events for it.
+        if !selected.is_empty() && !options.iter().any(|(id, _)| id == &selected) {
+            if let Some(option) =
+                previous.and_then(|keys| keys.iter().find(|(id, _)| id == &selected))
+            {
+                options.push(option.clone());
+            }
+        }
+        options
+    });
+    let ready = Signal::derive(move || report.get().is_some());
+    let has_data = Signal::derive(move || {
+        report
+            .get()
+            .is_some_and(|s| s.buckets.iter().any(|b| b.usage > 0.0))
+    });
+    let load_failed = move || matches!(resource.get(), Some(Err(_)));
+
+    view! {
+        <section class="management-card analytics-panel" aria-labelledby="usage-heading">
+            <div class="analytics-panel-header">
+                <h2 class="analytics-panel-title" id="usage-heading">"Rate-limit usage consumed"</h2>
+                <label class="analytics-control analytics-user" for="analytics-key-filter">
+                    "Filter by user"
+                    <Select value=selected_key id="analytics-key-filter">
+                        <option value="">"All users"</option>
+                        <For each=move || key_options.get() key=Clone::clone let:option>
+                            {
+                                let (value, label) = option;
+                                let selection = value.clone();
+                                view! {
+                                    <option
+                                        value=value
+                                        selected=move || selected_key.get() == selection
+                                    >{label}</option>
+                                }
+                            }
+                        </For>
+                    </Select>
+                </label>
+            </div>
+            <Show when=load_failed>
+                <div class="management-error" role="alert">
+                    "Failed to load rate-limit usage."
+                    {move || ready.get().then_some(" Showing the last available usage.")}
+                    <button
+                        type="button"
+                        class="ml-2 font-medium underline"
+                        on:click=move |_| resource.refetch()
+                    >"Try again"</button>
+                </div>
+            </Show>
+            <Show when=move || ready.get() || !load_failed()>
+                <UsageChart has_data=has_data ready=ready/>
+            </Show>
+        </section>
     }
 }

@@ -84,6 +84,7 @@ pub fn ConfirmModal(
     #[prop(into)] on_cancel: Callback<()>,
     #[prop(into)] title: String,
     #[prop(into)] message: String,
+    #[prop(optional)] dynamic_message: Option<Signal<String>>,
     #[prop(into, default = "Confirm".into())] confirm_label: String,
     #[prop(default = false)] danger: bool,
 ) -> impl IntoView {
@@ -129,11 +130,11 @@ pub fn ConfirmModal(
     };
 
     let title_for_aria = title.clone();
-    let message_for_aria = message.clone();
+    let message = dynamic_message.unwrap_or_else(|| Signal::stored(message));
 
     view! {
         <Show when=move || show.get()>
-            <div class="fixed inset-0 z-40 bg-black/50 animate-fade-in motion-reduce:animate-none" aria-hidden="true"></div>
+            <div class="dialog-open fixed inset-0 z-40 bg-black/50 animate-fade-in motion-reduce:animate-none" aria-hidden="true"></div>
         </Show>
         <div
             class="fixed inset-0 z-50 flex items-center justify-center"
@@ -149,7 +150,7 @@ pub fn ConfirmModal(
                 role="alertdialog"
                 aria-modal="true"
                 aria-label=title_for_aria
-                aria-description=message_for_aria
+                aria-description=move || message.get()
                 tabindex="-1"
                 on:keydown=handle_keydown
                 class="relative bg-surface-base rounded-card shadow-overlay w-full max-w-md mx-4 z-10 animate-pop-in motion-reduce:animate-fade-in"
@@ -175,7 +176,7 @@ pub fn ConfirmModal(
                         }}
                         <div>
                             <h3 class="text-base font-semibold text-ink-heading">{title}</h3>
-                            <p class="mt-1 text-sm text-ink-body">{message}</p>
+                            <p class="mt-1 text-sm text-ink-body">{move || message.get()}</p>
                         </div>
                     </div>
                 </div>
@@ -248,7 +249,7 @@ pub fn Modal(
 
     view! {
         <Show when=move || show.get()>
-            <div class="fixed inset-0 z-40 bg-black/50 animate-fade-in motion-reduce:animate-none" aria-hidden="true"></div>
+            <div class="dialog-open fixed inset-0 z-40 bg-black/50 animate-fade-in motion-reduce:animate-none" aria-hidden="true"></div>
         </Show>
         <div
             class="fixed inset-0 z-50 flex items-center justify-center"
@@ -266,13 +267,13 @@ pub fn Modal(
                 aria-label=title_for_aria
                 tabindex="-1"
                 on:keydown=handle_keydown
-                class="relative bg-surface-base rounded-card shadow-overlay w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto z-10 animate-pop-in motion-reduce:animate-fade-in"
+                class="form-drawer bg-surface-base shadow-overlay"
             >
                 <div class="flex items-center justify-between px-6 py-4 border-b border-surface-border">
                     <h3 class="text-lg font-semibold text-ink-heading">{title}</h3>
                     <button
                         type="button"
-                        class="text-ink-disabled hover:text-ink-body"
+                        class="icon-button"
                         on:click=move |_| on_close.run(())
                         aria-label="Close dialog"
                     >

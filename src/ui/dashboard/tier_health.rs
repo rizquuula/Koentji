@@ -1,5 +1,5 @@
 use crate::models::{DashboardInsights, TierHealth};
-use crate::ui::design::{Badge, BadgeTone, DataTable, Surface};
+use crate::ui::design::{Badge, BadgeTone, DataTable};
 use leptos::prelude::*;
 
 /// Format a quota with thousands separators: 12000 → "12,000". Negative values
@@ -47,20 +47,22 @@ pub fn TierHealthPanel(#[prop(into)] insights: Signal<Option<DashboardInsights>>
     let rows = Signal::derive(move || insights.get().map(|i| i.tier_health).unwrap_or_default());
 
     view! {
-        <Surface padded=true>
-            <h2 class="text-sm font-medium text-ink-muted mb-4">"Tier Health"</h2>
+        <div class="dashboard-panel">
+            <div class="dashboard-panel-header">
+                <div>
+                    <h2>"Tier Health"</h2>
+                    <p>"Live keys, quotas, and availability by tier."</p>
+                </div>
+            </div>
             <Show
                 when=move || !rows.get().is_empty()
                 fallback=|| view! {
-                    <p class="text-sm text-ink-muted py-4">
+                    <p class="dashboard-empty">
                         "No subscription tiers configured"
                     </p>
                 }
             >
-                // "Live Keys" rather than "Active Keys": disambiguates from the
-                // windowed "Active Keys" stat card at the top of the page (same
-                // page-wide text would otherwise collide), and reads truer —
-                // this counts non-deleted, non-expired keys per tier.
+                <div class="dashboard-data-scroll" tabindex="0" role="region" aria-label="Tier health table">
                 <DataTable headers=vec!["Tier", "Live Keys", "Quota", "Interval", "Status"]>
                     <For
                         each=move || rows.get()
@@ -95,8 +97,9 @@ pub fn TierHealthPanel(#[prop(into)] insights: Signal<Option<DashboardInsights>>
                         }
                     </For>
                 </DataTable>
+                </div>
             </Show>
-        </Surface>
+        </div>
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::models::{AuditEntry, DashboardInsights};
-use crate::ui::design::{Badge, BadgeTone, Surface};
+use crate::ui::design::{Badge, BadgeTone};
 use crate::ui::tz::{to_local, use_tz_offset};
 use leptos::prelude::*;
 
@@ -55,17 +55,22 @@ pub fn ActivityFeed(#[prop(into)] insights: Signal<Option<DashboardInsights>>) -
     let tz = use_tz_offset();
 
     view! {
-        <Surface padded=true>
-            <h2 class="text-sm font-medium text-ink-muted mb-4">"Recent Admin Activity"</h2>
+        <div class="dashboard-panel">
+            <div class="dashboard-panel-header">
+                <div>
+                    <h2>"Recent Admin Activity"</h2>
+                    <p>"Latest changes made by administrators."</p>
+                </div>
+            </div>
             <Show
                 when=move || !entries.get().is_empty()
                 fallback=|| view! {
-                    <p class="text-sm text-ink-muted py-4">
+                    <p class="dashboard-empty">
                         "No admin activity yet"
                     </p>
                 }
             >
-                <ul class="space-y-3">
+                <ul class="dashboard-activity-list" role="list" aria-label="Recent admin activity" tabindex="0">
                     <For
                         each=move || entries.get().into_iter().enumerate()
                         key=|(index, entry)| (*index, entry.event_type.clone(), entry.occurred_at)
@@ -74,38 +79,39 @@ pub fn ActivityFeed(#[prop(into)] insights: Signal<Option<DashboardInsights>>) -
                         {
                             let (_, entry): (usize, AuditEntry) = item;
                             let tone = event_tone(&entry.event_type);
-                            let label = entry.event_type.clone();
+                            let label = match entry.event_type.as_str() {
+                                "KeyIssued" => "Key issued",
+                                "KeyRevoked" => "Key revoked",
+                                "KeyUnrevoked" => "Key unrevoked",
+                                "DeviceReassigned" => "Device reassigned",
+                                "RateLimitReset" => "Rate limit reset",
+                                "KeyExpirationExtended" => "Expiration extended",
+                                other => other,
+                            }.to_string();
                             let summary = entry.summary.clone();
                             let seconds_ago = (chrono::Utc::now() - entry.occurred_at).num_seconds();
                             let when = relative_time(seconds_ago);
                             let occurred_at = entry.occurred_at;
+                            let iso_date = occurred_at.to_rfc3339();
                             let title = move || {
                                 to_local(occurred_at, tz.get())
                                     .format("%d %b %Y %H:%M")
                                     .to_string()
                             };
                             view! {
-                                <li class="flex items-start gap-3">
-                                    <Badge tone=tone>{label}</Badge>
-                                    // `min-w-0` lets this flex child shrink below
-                                    // its content's intrinsic width, and
-                                    // `break-words` breaks an over-long unbroken
-                                    // token (e.g. a 64-char device hash) onto the
-                                    // next line instead of spilling past the
-                                    // column into the timestamp.
-                                    <span class="flex-1 min-w-0 break-words text-sm text-ink-subdued">
-                                        {summary}
-                                    </span>
-                                    <span class="text-xs text-ink-muted whitespace-nowrap" title=title>
-                                        {when}
-                                    </span>
+                                <li>
+                                    <div class="dashboard-activity-meta">
+                                        <Badge tone=tone>{label}</Badge>
+                                        <time datetime=iso_date title=title>{when}</time>
+                                    </div>
+                                    <p>{summary}</p>
                                 </li>
                             }
                         }
                     </For>
                 </ul>
             </Show>
-        </Surface>
+        </div>
     }
 }
 

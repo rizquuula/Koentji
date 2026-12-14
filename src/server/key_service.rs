@@ -14,8 +14,9 @@ pub async fn list_keys(
     use sqlx::PgPool;
 
     let pool = extract::<actix_web::web::Data<PgPool>>().await?;
+    let page = page.max(1);
     let per_page = 20;
-    let offset = (page - 1) * per_page;
+    let offset = i64::from(page - 1) * i64::from(per_page);
 
     let mut conditions = vec!["1=1".to_string()];
     let mut params: Vec<String> = vec![];
@@ -29,14 +30,20 @@ pub async fn list_keys(
     }
 
     if !subscription.is_empty() {
-        params.push(subscription.clone());
+        params.push(subscription);
         let idx = params.len();
-        conditions.push(format!("subscription = ${idx}"));
+        conditions.push(format!(
+            "(subscription = ${idx} OR subscription_type_id = (SELECT id FROM subscription_types WHERE name = ${idx}))"
+        ));
     }
 
     match status.as_str() {
         "active" => conditions
             .push("deleted_at IS NULL AND (expired_at IS NULL OR expired_at > NOW())".to_string()),
+        "expiring" => conditions.push(
+            "deleted_at IS NULL AND expired_at > NOW() AND expired_at <= NOW() + INTERVAL '90 days'"
+                .to_string(),
+        ),
         "expired" => conditions.push(
             "expired_at IS NOT NULL AND expired_at <= NOW() AND deleted_at IS NULL".to_string(),
         ),
@@ -45,6 +52,11 @@ pub async fn list_keys(
     }
 
     let where_clause = conditions.join(" AND ");
+    let order = if status == "expiring" {
+        "expired_at ASC, id ASC"
+    } else {
+        "created_at DESC, id DESC"
+    };
 
     // Build count query
     let count_sql = format!(
@@ -52,8 +64,7 @@ pub async fn list_keys(
         where_clause
     );
     let list_sql = format!(
-        "SELECT * FROM authentication_keys WHERE {} ORDER BY created_at DESC LIMIT {} OFFSET {}",
-        where_clause, per_page, offset
+        "SELECT * FROM authentication_keys WHERE {where_clause} ORDER BY {order} LIMIT {per_page} OFFSET {offset}"
     );
 
     // We need to use raw queries with dynamic params
@@ -86,6 +97,31 @@ pub async fn list_keys(
         total,
         page,
         per_page,
+    })
+}
+
+#[server]
+pub async fn list_key_subscriptions() -> Result<Vec<(String, String)>, ServerFnError> {
+    super::require_admin().await?;
+
+    use leptos_actix::extract;
+    use sqlx::PgPool;
+
+    let pool = extract::<actix_web::web::Data<PgPool>>().await?;
+    // A legacy key can carry a subscription name that has no registry entry.
+    sqlx::query_as::<_, (String, String)>(
+        r#"SELECT name, display_name FROM subscription_types
+           UNION ALL
+           SELECT DISTINCT subscription, subscription FROM authentication_keys
+           WHERE subscription IS NOT NULL AND subscription <> ''
+             AND NOT EXISTS (SELECT 1 FROM subscription_types WHERE name = subscription)
+           ORDER BY 2, 1"#,
+    )
+    .fetch_all(pool.get_ref())
+    .await
+    .map_err(|e| {
+        log::error!("Failed to list key subscription filters: {e}");
+        ServerFnError::new("Failed to load subscription filters")
     })
 }
 
@@ -234,8 +270,8 @@ pub async fn update_key(
     let updated = sqlx::query_as::<_, AuthenticationKey>(
         r#"UPDATE authentication_keys SET
             device_id = COALESCE($2, device_id),
-            username = COALESCE($3, username),
-            email = COALESCE($4, email),
+            username = CASE WHEN $10 THEN NULL ELSE COALESCE($3, username) END,
+            email = CASE WHEN $11 THEN NULL ELSE COALESCE($4, email) END,
             subscription = COALESCE($5, subscription),
             subscription_type_id = COALESCE($6, subscription_type_id),
             rate_limit_daily = COALESCE($7, rate_limit_daily),
@@ -255,6 +291,8 @@ pub async fn update_key(
     .bind(req.rate_limit_daily)
     .bind(rate_limit_interval_id)
     .bind(expired_at)
+    .bind(req.clear_username)
+    .bind(req.clear_email)
     .fetch_one(pool.get_ref())
     .await
     .map_err(|e| {

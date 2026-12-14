@@ -1,15 +1,14 @@
+use super::clipboard::CopyButton;
+use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::AuthenticationKey;
 use leptos::prelude::*;
 
-// Heroicons "copy" and "check" outline path data. The copy buttons swap to the
-// check for 3s after a successful copy, then revert to the copy icon.
-const COPY_ICON_PATH: &str = "M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z";
-const CHECK_ICON_PATH: &str = "M5 13l4 4L19 7";
+const RESET_ICON: &str = "M3 12a9 9 0 1 1 3 6.7M3 12v-5m0 5h5m4-5v5l3 2";
+const EDIT_ICON: &str = "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z";
+const RESTORE_ICON: &str = "M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6";
+const REVOKE_ICON: &str = "M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636";
 
-/// Tidy a rate-limit figure to at most 2 decimals, dropping trailing zeros so
-/// whole numbers read cleanly (`6000.0` → "6000") and float noise is hidden
-/// (`5377.899999999991` → "5377.9"). The ledger keeps the exact `f64`; only the
-/// on-screen readout is rounded.
+/// Round the displayed quota to two decimals and hide float drift.
 fn fmt_amount(value: f64) -> String {
     let s = format!("{value:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -19,342 +18,224 @@ fn fmt_amount(value: f64) -> String {
 pub fn KeyRow(
     key: AuthenticationKey,
     #[prop(into)] on_edit: Callback<AuthenticationKey>,
-    #[prop(into)] on_delete: Callback<i32>,
-    #[prop(into)] on_unrevoke: Callback<i32>,
-    #[prop(into)] on_reset: Callback<i32>,
+    #[prop(into)] on_revoke: Callback<(i32, String)>,
+    #[prop(into)] on_unrevoke: Callback<(i32, String)>,
+    #[prop(into)] on_reset: Callback<(i32, String)>,
 ) -> impl IntoView {
     let key_id = key.id;
-    // Whether this row is currently revoked decides which toggle button
-    // renders. Captured at construction time — valid because the table
-    // remounts the row (via `row_version()`) when its content changes.
-    let is_revoked = key.deleted_at.is_some();
-    // Render the "created" timestamp in the viewer's local zone, not UTC.
     let offset = crate::ui::tz::use_tz_offset();
     let created_at = key.created_at;
-    let masked = key.masked_key();
-    let status = key.status().to_string();
-    let rate_pct = key.rate_limit_percentage();
-    let key_clone = key.clone();
-    // The full key is already shipped to the client (`list_keys` serialises it
-    // unredacted; `masked_key()` computes the mask here), so reveal and copy are
-    // purely local — no server round-trip buys any secrecy.
-    let full_key = key.key.clone();
-    let key_revealed = RwSignal::new(false);
-
-    // The device id is likewise non-secret and already on the client, so its
-    // reveal is a local visual toggle too.
-    let device_id = key.device_id.clone();
+    let expired_at = key.expired_at;
+    let masked_key = key.masked_key();
     let masked_device = key.masked_device_id();
-    let device_revealed = RwSignal::new(false);
-
-    // Copy buttons flash a checkmark for 3s after a successful copy.
-    let key_copied = RwSignal::new(false);
-    let device_copied = RwSignal::new(false);
-    let key_copy_icon = move || {
-        if key_copied.get() {
-            CHECK_ICON_PATH
-        } else {
-            COPY_ICON_PATH
-        }
-    };
-    let device_copy_icon = move || {
-        if device_copied.get() {
-            CHECK_ICON_PATH
-        } else {
-            COPY_ICON_PATH
-        }
-    };
-
-    let status_badge_class = match status.as_str() {
-        "active" => "bg-green-100 text-green-800",
-        "expired" => "bg-yellow-100 text-yellow-800",
-        "revoked" => "bg-red-100 text-red-800",
-        _ => "bg-gray-100 text-gray-800",
-    };
-
-    let rate_bar_class = if rate_pct <= 25.0 {
-        "bg-green-500"
-    } else if rate_pct <= 50.0 {
-        "bg-yellow-500"
-    } else if rate_pct <= 75.0 {
-        "bg-orange-500"
+    let device_id = key.device_id.clone();
+    let device_label = if device_id == UNCLAIMED_SENTINEL {
+        "Unclaimed".to_string()
     } else {
-        "bg-red-500"
+        device_id.clone()
+    };
+    let target = (key_id, masked_key.clone());
+    let rate_display = format!(
+        "{}/{}",
+        fmt_amount(key.rate_limit_remaining),
+        fmt_amount(key.rate_limit_daily),
+    );
+    let rate_total = key.rate_limit_daily.max(0.0);
+    let rate_remaining = key.rate_limit_remaining.clamp(0.0, rate_total);
+    let remaining_pct = if rate_total > 0.0 {
+        100.0 * rate_remaining / rate_total
+    } else {
+        0.0
+    };
+    let quota_class = if remaining_pct <= 10.0 {
+        "keys-quota-track keys-quota-low"
+    } else if remaining_pct <= 30.0 {
+        "keys-quota-track keys-quota-warning"
+    } else {
+        "keys-quota-track"
     };
 
-    // Reveal just flips the on-screen masking; the full key is already local.
-    let handle_reveal = move |_| key_revealed.update(|shown| *shown = !*shown);
-
-    // Flash the checkmark for 3s after a successful copy.
-    let flash_copied = move || {
-        key_copied.set(true);
-        set_timeout(
-            move || key_copied.set(false),
-            std::time::Duration::from_secs(3),
-        );
+    let status = key.status().to_owned();
+    let (status_label, status_color) = match status.as_str() {
+        "active" => ("Active", "keys-badge keys-badge-active"),
+        "expired" => ("Expired", "keys-badge keys-badge-expired"),
+        _ => ("Revoked", "keys-badge keys-badge-revoked"),
     };
-
-    let handle_copy = {
-        let full_key = full_key.clone();
-        move |_| {
-            // Fully synchronous so the browser's transient user-activation from
-            // the click is still live when the clipboard write fires (an
-            // intervening `await` would expire it and silently drop the write).
-            // Copy never unmasks the on-screen key.
-            copy_to_clipboard(&full_key);
-            flash_copied();
-        }
-    };
-
-    let toggle_device = move |_| device_revealed.update(|shown| *shown = !*shown);
-    let copy_device = {
-        let device_id = device_id.clone();
-        move |_| {
-            copy_to_clipboard(&device_id);
-            device_copied.set(true);
-            set_timeout(
-                move || device_copied.set(false),
-                std::time::Duration::from_secs(3),
-            );
-        }
-    };
-    let device_full = device_id.clone();
-
-    let edit_key = key_clone.clone();
+    let (access_label, access_text, access_icon, access_danger, access_callback) =
+        if key.deleted_at.is_some() {
+            ("Unrevoke key", "Unrevoke", RESTORE_ICON, false, on_unrevoke)
+        } else {
+            ("Revoke key", "Revoke", REVOKE_ICON, true, on_revoke)
+        };
+    let reset_target = target.clone();
+    let unassigned = key.username.is_none() && key.email.is_none();
+    let edit_key = key.clone();
 
     view! {
-        <tr class="hover:bg-gray-50 border-b">
-            <td class="px-4 py-3 text-sm font-mono">
-                <div class="flex items-center space-x-2">
-                    <span class="text-gray-600">
-                        {move || {
-                            if key_revealed.get() {
-                                full_key.clone()
-                            } else {
-                                masked.clone()
-                            }
-                        }}
-                    </span>
-                    <button
-                        type="button"
-                        class="text-blue-500 hover:text-blue-700 text-xs"
-                        on:click=handle_reveal
-                        title="Reveal"
-                        aria-label="Reveal full key"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-                        </svg>
-                    </button>
-                    <button
-                        type="button"
-                        class="text-gray-400 hover:text-gray-600 text-xs"
-                        on:click=handle_copy
-                        title="Copy"
-                        aria-label="Copy key to clipboard"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d=key_copy_icon/>
-                        </svg>
-                    </button>
-                </div>
+        <tr class="keys-row" role="row">
+            <td role="cell" class="keys-key-cell">
+                <span class="keys-cell-label" aria-hidden="true">"API key"</span>
+                <KeyValue
+                    full=key.key
+                    masked=masked_key
+                    reveal_label="Reveal full key"
+                    hide_label="Hide full key"
+                    copy_label="Copy key to clipboard"
+                />
             </td>
-            <td class="px-4 py-3 text-sm">
-                <div class="flex items-center space-x-2">
-                    <span class="font-mono text-gray-600" aria-hidden="true">
-                        {move || {
-                            if device_revealed.get() {
-                                device_full.clone()
-                            } else {
-                                masked_device.clone()
-                            }
-                        }}
-                    </span>
-                    // Full id kept for assistive tech (the device id is not a
-                    // secret), so screen readers and role/text locators still
-                    // resolve the row by its real device id while the eye only
-                    // toggles the on-screen masking.
-                    <span class="sr-only">{device_id.clone()}</span>
-                    <button
-                        type="button"
-                        class="text-blue-500 hover:text-blue-700 text-xs"
-                        on:click=toggle_device
-                        title="Reveal"
-                        aria-label="Reveal full device ID"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-                        </svg>
-                    </button>
-                    <button
-                        type="button"
-                        class="text-gray-400 hover:text-gray-600 text-xs"
-                        on:click=copy_device
-                        title="Copy"
-                        aria-label="Copy device ID to clipboard"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d=device_copy_icon/>
-                        </svg>
-                    </button>
-                </div>
-            </td>
-            <td class="px-4 py-3 text-sm">
-                <div>
-                    <span class="text-gray-900">{key.username.clone().unwrap_or_else(|| "-".to_string())}</span>
-                    {key.email.as_ref().map(|e| view! {
-                        <span class="block text-xs text-gray-500">{e.clone()}</span>
-                    })}
-                </div>
-            </td>
-            <td class="px-4 py-3 text-sm">
-                <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs font-medium">
-                    {key.subscription.clone().unwrap_or_else(|| "None".to_string())}
-                </span>
-            </td>
-            <td class="px-4 py-3 text-sm">
-                <div class="flex flex-col space-y-1">
-                    <div class="w-24 bg-gray-200 rounded-full h-2">
-                        <div
-                            class=format!("h-2 rounded-full {}", rate_bar_class)
-                            style=format!("width: {}%", rate_pct.min(100.0))
+            <td role="cell" aria-label=device_label class="keys-device-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Device ID"</span>
+                {if device_id == UNCLAIMED_SENTINEL {
+                    view! { <span class="keys-secondary-text">"Unclaimed"</span> }.into_any()
+                } else {
+                    view! {
+                        <span class="sr-only">{device_id.clone()}</span>
+                        <KeyValue
+                            full=device_id
+                            masked=masked_device
+                            reveal_label="Reveal full device ID"
+                            hide_label="Hide full device ID"
+                            copy_label="Copy device ID to clipboard"
+                            visual_only=true
                         />
-                    </div>
-                    <span class="text-[10px] text-gray-500">
-                        {format!("{}/{}", fmt_amount(key.rate_limit_remaining), fmt_amount(key.rate_limit_daily))}
-                    </span>
+                    }.into_any()
+                }}
+            </td>
+            <td role="cell" class="keys-user-cell">
+                <span class="keys-cell-label" aria-hidden="true">"User"</span>
+                {key.username.map(|username| view! {
+                    <span class="keys-owner-name">{username}</span>
+                })}
+                {key.email.map(|email| view! {
+                    <span class="keys-secondary-text keys-owner-email">{email}</span>
+                })}
+                {unassigned.then(|| view! {
+                    <span class="keys-secondary-text">"Unassigned"</span>
+                })}
+            </td>
+            <td role="cell" class="keys-subscription-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Subscription"</span>
+                <span class="keys-badge keys-badge-neutral">{key.subscription.unwrap_or_else(|| "None".to_string())}</span>
+            </td>
+            <td role="cell" class="keys-status-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Status"</span>
+                <span class=status_color aria-label=status_label>{status}</span>
+                {expired_at.map(|expiry| view! {
+                    <time class="keys-secondary-text keys-status-expiry" datetime=expiry.to_rfc3339()>
+                        <span class="sr-only">"Expiration date "</span>
+                        {move || crate::ui::tz::to_local(expiry, offset.get()).format("%b %d, %Y").to_string()}
+                    </time>
+                })}
+            </td>
+            <td role="cell" class="keys-quota-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Quota remaining"</span>
+                <div
+                    class=quota_class
+                    role="meter"
+                    aria-label="Quota remaining"
+                    aria-valuemin="0"
+                    aria-valuemax=rate_total.to_string()
+                    aria-valuenow=rate_remaining.to_string()
+                    aria-valuetext=format!("{} of {} remaining", fmt_amount(key.rate_limit_remaining), fmt_amount(key.rate_limit_daily))
+                >
+                    <span style=format!("width: {remaining_pct}%")></span>
                 </div>
+                <span class="keys-secondary-text keys-quota-amount">{rate_display}</span>
             </td>
-            <td class="px-4 py-3">
-                <span class=format!("px-2 py-1 rounded-full text-xs font-medium {}", status_badge_class)>
-                    {status.clone()}
-                </span>
+            <td role="cell" class="keys-created-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Created"</span>
+                <time datetime=created_at.to_rfc3339()>
+                    <span>{move || crate::ui::tz::to_local(created_at, offset.get()).format("%b %d, %Y").to_string()}</span>
+                    <span class="keys-secondary-text">{move || crate::ui::tz::to_local(created_at, offset.get()).format("%H:%M").to_string()}</span>
+                </time>
             </td>
-            <td class="px-4 py-3 text-sm text-gray-500">
-                {move || crate::ui::tz::to_local(created_at, offset.get()).format("%Y-%m-%d %H:%M").to_string()}
-            </td>
-            <td class="px-4 py-3">
-                <div class="flex items-center space-x-2">
-                    <button
-                        type="button"
-                        class="text-yellow-600 hover:text-yellow-800 text-xs"
-                        title="Reset Rate Limit"
-                        aria-label="Reset rate limit"
-                        on:click=move |_| on_reset.run(key_id)
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                        </svg>
-                    </button>
-                    <button
-                        type="button"
-                        class="text-blue-600 hover:text-blue-800 text-xs"
-                        title="Edit"
-                        aria-label="Edit key"
-                        on:click={
-                            let ek = edit_key.clone();
-                            move |_| on_edit.run(ek.clone())
-                        }
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-                        </svg>
-                    </button>
-                    {if is_revoked {
-                        // Revoked → offer Unrevoke (green, arrow-uturn-left).
-                        view! {
-                            <button
-                                type="button"
-                                class="text-green-600 hover:text-green-800 text-xs"
-                                title="Unrevoke"
-                                aria-label="Unrevoke key"
-                                on:click=move |_| on_unrevoke.run(key_id)
-                            >
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
-                                </svg>
-                            </button>
-                        }.into_any()
-                    } else {
-                        // Active/expired → offer Revoke (red, no-symbol/ban).
-                        view! {
-                            <button
-                                type="button"
-                                class="text-red-600 hover:text-red-800 text-xs"
-                                title="Revoke"
-                                aria-label="Revoke key"
-                                on:click=move |_| on_delete.run(key_id)
-                            >
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/>
-                                </svg>
-                            </button>
-                        }.into_any()
-                    }}
+            <td role="cell" class="keys-actions-cell">
+                <span class="keys-cell-label" aria-hidden="true">"Actions"</span>
+                <div class="keys-row-actions">
+                    <RowAction
+                        label="Edit key"
+                        text="Edit"
+                        icon=EDIT_ICON
+                        on_click=Callback::new(move |_| on_edit.run(edit_key.clone()))
+                    />
+                    <RowAction
+                        label="Reset rate limit"
+                        text="Reset quota"
+                        icon=RESET_ICON
+                        on_click=Callback::new(move |_| on_reset.run(reset_target.clone()))
+                    />
+                    <RowAction
+                        label=access_label
+                        text=access_text
+                        icon=access_icon
+                        danger=access_danger
+                        on_click=Callback::new(move |_| access_callback.run(target.clone()))
+                    />
                 </div>
             </td>
         </tr>
     }
 }
 
-/// Copy `text` to the clipboard in both secure and insecure contexts.
-///
-/// `navigator.clipboard` only exists in a *secure context* (HTTPS or
-/// localhost). Served over plain HTTP from an IP it is `undefined`, and the
-/// non-nullable web-sys `.clipboard()` binding would call
-/// `undefined.writeText(...)` — the "can't access property writeText"
-/// TypeError. We feature-detect it first and, when it's missing, fall back to
-/// the legacy `execCommand('copy')` over a throwaway off-screen `<textarea>`,
-/// which is still the only copy path that works on plain HTTP. The text is
-/// passed as a JS string value (never as source), so no escaping is needed.
-fn copy_to_clipboard(text: &str) {
-    let Some(win) = web_sys::window() else {
-        return;
-    };
-    let navigator = win.navigator();
-
-    let nav_val: wasm_bindgen::JsValue = navigator.clone().into();
-    let has_clipboard =
-        js_sys::Reflect::get(&nav_val, &wasm_bindgen::JsValue::from_str("clipboard"))
-            .is_ok_and(|v| !v.is_undefined() && !v.is_null());
-
-    if has_clipboard {
-        // Secure context: fire-and-forget the returned Promise.
-        let _ = navigator.clipboard().write_text(text);
-    } else {
-        let _ = copy_via_textarea(&win, text);
+#[component]
+fn KeyValue(
+    full: String,
+    masked: String,
+    reveal_label: &'static str,
+    hide_label: &'static str,
+    copy_label: &'static str,
+    #[prop(default = false)] visual_only: bool,
+) -> impl IntoView {
+    let revealed = RwSignal::new(false);
+    let clipboard_text = full.clone();
+    view! {
+        <div class="keys-value">
+            <code aria-hidden=visual_only>
+                {move || if revealed.get() { full.clone() } else { masked.clone() }}
+            </code>
+            <div class="keys-value-actions">
+                <button
+                    type="button"
+                    class="keys-icon-button"
+                    aria-label=move || if revealed.get() { hide_label } else { reveal_label }
+                    title=move || if revealed.get() { hide_label } else { reveal_label }
+                    on:click=move |_| revealed.update(|shown| *shown = !*shown)
+                >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                        <path stroke-linecap="round" stroke-width="1.7" d="M3 3l18 18" style:display=move || if revealed.get() { "inline" } else { "none" }/>
+                    </svg>
+                </button>
+                <CopyButton text=clipboard_text label=copy_label/>
+            </div>
+        </div>
     }
 }
 
-/// Insecure-context clipboard fallback: select a hidden `<textarea>` and run
-/// the deprecated `execCommand('copy')`. The element is appended and removed
-/// within one synchronous handler, so it never paints or steals focus/scroll.
-fn copy_via_textarea(win: &web_sys::Window, text: &str) -> Option<()> {
-    use wasm_bindgen::JsCast;
-
-    let document = win.document()?;
-    // `execCommand` lives on HTMLDocument; the page is HTML so this casts.
-    let html_document = document.clone().dyn_into::<web_sys::HtmlDocument>().ok()?;
-
-    let textarea = document
-        .create_element("textarea")
-        .ok()?
-        .dyn_into::<web_sys::HtmlTextAreaElement>()
-        .ok()?;
-    textarea.set_value(text);
-    textarea
-        .set_attribute("style", "position:fixed;top:0;left:-9999px;opacity:0;")
-        .ok()?;
-    let _ = textarea.set_attribute("readonly", "");
-
-    let body = document.body()?;
-    body.append_child(&textarea).ok()?;
-    textarea.select();
-    let _ = html_document.exec_command("copy");
-    let _ = body.remove_child(&textarea);
-    Some(())
+#[component]
+fn RowAction(
+    label: &'static str,
+    text: &'static str,
+    icon: &'static str,
+    on_click: Callback<()>,
+    #[prop(default = false)] danger: bool,
+) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class="keys-icon-button keys-row-action"
+            class:keys-danger=danger
+            aria-label=label
+            title=label
+            on:click=move |_| on_click.run(())
+        >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d=icon/>
+            </svg>
+            <span aria-hidden="true">{text}</span>
+        </button>
+    }
 }
 
 #[cfg(test)]
@@ -363,7 +244,6 @@ mod tests {
 
     #[test]
     fn fmt_amount_hides_float_noise() {
-        // The reported case: a fractional ledger leaving float drift.
         assert_eq!(fmt_amount(5377.899999999991), "5377.9");
     }
 

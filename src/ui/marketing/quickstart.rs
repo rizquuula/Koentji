@@ -68,7 +68,7 @@ pub fn QuickstartPage() -> impl IntoView {
                 // Request fields table
                 <section class="space-y-3 pl-10">
                     <h3 class="text-base font-semibold text-gray-700">"Request Fields"</h3>
-                    <div class="overflow-hidden border border-gray-200 rounded-lg">
+                    <div class="overflow-x-auto border border-gray-200 rounded-lg">
                         <table class="min-w-full divide-y divide-gray-200 text-sm">
                             <thead class="bg-gray-50">
                                 <tr>
@@ -93,9 +93,9 @@ pub fn QuickstartPage() -> impl IntoView {
                                 </tr>
                                 <tr>
                                     <td class="px-4 py-3 font-mono text-gray-800">"rate_limit_usage"</td>
-                                    <td class="px-4 py-3 text-gray-600">"integer"</td>
-                                    <td class="px-4 py-3 text-gray-600">"No (default: 1)"</td>
-                                    <td class="px-4 py-3 text-gray-500">"Units to consume from the rate limit"</td>
+                                    <td class="px-4 py-3 text-gray-600">"number"</td>
+                                    <td class="px-4 py-3 text-gray-600">"No (defaults to 1)"</td>
+                                    <td class="px-4 py-3 text-gray-500">"Usage units, including fractions"</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -191,7 +191,7 @@ pub fn QuickstartPage() -> impl IntoView {
                         "Limits and intervals are managed by your administrator in the "
                         <a href="/subscriptions" class="text-blue-600 hover:underline">"Subscriptions"</a>
                         " and "
-                        <a href="/rate-limits" class="text-blue-600 hover:underline">"Limits Interval"</a>
+                        <a href="/limits-interval" class="text-blue-600 hover:underline">"Rate Limits"</a>
                         " pages."
                     </p>
                     <p class="text-gray-600">

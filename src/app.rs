@@ -35,8 +35,8 @@ pub fn App() -> impl IntoView {
             integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4"
             crossorigin="anonymous"
         />
-        <Script src="/assets/js/charts.js"/>
-        <Script src="/assets/js/analytics_charts.js"/>
+        <Script src=env!("DASHBOARD_JS")/>
+        <Script src=env!("ANALYTICS_JS")/>
 
         <Router>
             <Routes fallback=|| view! { <NotFound/> }>

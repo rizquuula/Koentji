@@ -104,7 +104,7 @@ test.describe('keys page URL-roundtrip filters', () => {
     await page.goto('/keys?page=3');
     await expect(page).toHaveURL(/page=3/);
 
-    await page.getByPlaceholder(/Search by device ID/i).fill('alpha');
+    await page.getByRole('searchbox', { name: 'Search' }).fill('alpha');
     // Debounce is ~300ms; wait for URL to reflect the new search param.
     await expect(page).toHaveURL(/search=alpha/);
     await expect(page).not.toHaveURL(/page=3/);
@@ -117,11 +117,32 @@ test.describe('keys page URL-roundtrip filters', () => {
     await page.goto('/keys');
     await expect(page).toHaveURL(/\/keys\/?$/);
 
-    await page.getByPlaceholder(/Search by device ID/i).fill('alpha');
+    await page.getByRole('searchbox', { name: 'Search' }).fill('alpha');
     await expect(page).toHaveURL(/search=alpha/);
 
     await page.goBack();
     await expect(page).not.toHaveURL(/search=/);
     await expect(page).toHaveURL(/\/keys\/?$/);
   });
+});
+
+test('pagination remains interactive after loading the second page directly', async ({ page }) => {
+  const group = 'e2e-paginated-key-';
+  try {
+    await withDb(async (c) => {
+      for (let i = 0; i < 21; i++) {
+        await insertKey(c, { key: group + i, device_id: group + i, subscription_type_name: 'free' });
+      }
+    });
+    await page.goto(`/keys?search=${group}&page=2`);
+    const pagination = page.getByRole('navigation', { name: 'API key pages' });
+    await expect(pagination.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+    await pagination.getByRole('button', { name: 'Previous' }).click();
+    await expect(page).not.toHaveURL(/page=2/);
+    await pagination.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page).toHaveURL(/page=2/);
+    await expect(page.getByText('21–21 of 21 API keys')).toBeVisible();
+  } finally {
+    await withDb((c) => c.query('DELETE FROM authentication_keys WHERE key LIKE $1', [group + '%']));
+  }
 });

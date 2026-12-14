@@ -1,7 +1,27 @@
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 fn main() {
+    // Public scripts are copied verbatim, outside the hashed Leptos bundle.
+    // Version their URLs so returning clients load the matching WASM bridge.
+    for (name, path) in [
+        ("DASHBOARD_JS", "js/charts.js"),
+        ("ANALYTICS_JS", "js/analytics_charts.js"),
+        ("APPEARANCE_JS", "js/appearance.js"),
+    ] {
+        println!("cargo:rerun-if-changed=public/{path}");
+        let mut hash = DefaultHasher::new();
+        fs::read(format!("public/{path}"))
+            .expect("read UI script")
+            .hash(&mut hash);
+        println!(
+            "cargo:rustc-env={name}=/assets/{path}?v={:x}",
+            hash.finish()
+        );
+    }
+
     let migrations_dir = Path::new("migrations");
 
     let mut files: Vec<_> = fs::read_dir(migrations_dir)

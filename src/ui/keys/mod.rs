@@ -1,5 +1,6 @@
 //! Keys bounded context — admin views over issued API keys.
 
+mod clipboard;
 pub mod key_form;
 pub mod key_row;
 pub mod key_table;

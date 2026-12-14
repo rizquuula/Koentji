@@ -1,50 +1,22 @@
 /** @type {import('tailwindcss').Config} */
 //
-// Semantic design tokens.
-//
-// The previous config was an empty `theme: { extend: {} }` — every
-// `blue-600` / `gray-500` / `rounded-lg` was inlined in ~40 files.
-// That makes the admin dashboard dependent on Tailwind's palette
-// names rather than on words from its own product (what's a "brand"
-// blue? what radius means "card"? what's an "accent"?). The next
-// primitive extraction (6.2) needs a shared vocabulary to compose
-// from.
-//
-// Tokens are additive: the raw palette stays available for migration,
-// so this commit does not itself touch any component — it just adds
-// the semantic layer that 6.2 + onward can spend.
+// Theme values are defined in style/common.css for both color schemes.
 module.exports = {
   content: ["./src/**/*.rs"],
   theme: {
     extend: {
       colors: {
-        // Brand accents. The dashboard's visual identity lives on the
-        // blue primary action (Save, Log in, primary CTAs). Maps to
-        // Tailwind's existing `blue` so the migration stays mechanical.
         brand: {
-          50:  "#eff6ff",   // blue-50
-          100: "#dbeafe",   // blue-100
-          500: "#3b82f6",   // blue-500  — focus ring
-          600: "#2563eb",   // blue-600  — primary button background
-          700: "#1d4ed8",   // blue-700  — primary button hover
-          800: "#1e40af",   // blue-800  — link hover / emphasis
+          50: "var(--tint)", 100: "var(--tint)", 500: "var(--accent)",
+          600: "var(--primary)", 700: "var(--primary-hover)", 800: "var(--accent)",
         },
-        // Neutral surface + text scale. Almost everything in the UI
-        // picks from this ladder.
         surface: {
-          base:    "#ffffff", // the page background (cards, dialogs)
-          subtle:  "#f9fafb", // gray-50   — page wrapper, muted panels
-          muted:   "#f3f4f6", // gray-100  — hover/zebra rows, chips
-          border:  "#e5e7eb", // gray-200  — divider borders
-          strong:  "#d1d5db", // gray-300  — input borders
+          base: "var(--panel)", subtle: "var(--canvas)", muted: "var(--soft)",
+          border: "var(--line)", strong: "var(--strong)",
         },
         ink: {
-          disabled: "#9ca3af", // gray-400
-          muted:    "#6b7280", // gray-500 — secondary copy, helper text
-          subdued:  "#4b5563", // gray-600
-          body:     "#374151", // gray-700 — body copy default
-          heading:  "#111827", // gray-900 — page titles, table headers
-          inverse:  "#ffffff", // text on brand background
+          disabled: "var(--muted)", muted: "var(--muted)", subdued: "var(--body)",
+          body: "var(--body)", heading: "var(--ink)", inverse: "#fff",
         },
         // Feedback colors — surface up in form validation, toasts,
         // badges. Mapped to Tailwind's red/yellow/green at saturations
@@ -61,8 +33,8 @@ module.exports = {
       borderRadius: {
         // Map to existing usage: `rounded` (small controls), `rounded-lg`
         // (cards, modals).
-        control: "0.375rem", // rounded-md — buttons, inputs
-        card:    "0.5rem",   // rounded-lg — surfaces, modals
+        control: "0.55rem",
+        card: "0.875rem",
       },
       boxShadow: {
         // Named shadows — the only two depths the dashboard actually

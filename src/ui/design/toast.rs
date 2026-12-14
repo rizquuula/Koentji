@@ -45,7 +45,7 @@ pub struct ToastContext {
 
 impl ToastContext {
     pub fn push(&self, message: String, toast_type: ToastType) {
-        let id = self.next_id.get();
+        let id = self.next_id.get_untracked();
         self.next_id.set(id + 1);
         let toast = Toast {
             id,
@@ -109,7 +109,7 @@ pub fn ToastContainer() -> impl IntoView {
 
     view! {
         <div
-            class="fixed top-4 right-4 z-50 space-y-2"
+            class="fixed top-4 right-4 z-50 space-y-2 max-w-[calc(100vw-2rem)] break-words pointer-events-none"
             role="status"
             aria-live="polite"
             aria-atomic="false"

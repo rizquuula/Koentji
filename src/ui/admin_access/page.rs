@@ -1,7 +1,8 @@
 use crate::auth::{get_current_user, login};
-use crate::ui::design::surface::SurfaceElevation;
-use crate::ui::design::{Button, ButtonType, Input, Stack, Surface};
+use crate::ui::design::{Button, ButtonType, Input, Stack};
+use crate::ui::shell::layout::{Brand, ThemeSwitch};
 use leptos::prelude::*;
+use leptos_meta::Title;
 
 #[component]
 pub fn LoginPage() -> impl IntoView {
@@ -41,8 +42,10 @@ pub fn LoginPage() -> impl IntoView {
                     error.set(Some("Invalid username or password".to_string()));
                     loading.set(false);
                 }
-                Err(e) => {
-                    error.set(Some(format!("Login failed: {}", e)));
+                Err(_) => {
+                    error.set(Some(
+                        "Could not sign in. Check your connection and try again.".into(),
+                    ));
                     loading.set(false);
                 }
             }
@@ -50,18 +53,14 @@ pub fn LoginPage() -> impl IntoView {
     };
 
     view! {
-        <div class="min-h-screen flex items-center justify-center bg-surface-subtle">
-            <div class="max-w-md w-full mx-4">
-                <div class="text-center mb-8">
-                    <svg class="w-16 h-16 text-brand-600 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
-                    </svg>
-                    <h1 class="text-3xl font-bold text-ink-heading mt-4">"Koentji"</h1>
-                    <p class="text-ink-muted mt-2">"API Key Management Dashboard"</p>
-                </div>
-
-                <Surface elevation=SurfaceElevation::Overlay padded=true>
-                    <form on:submit=handle_submit>
+        <Title text="Sign in · Koentji"/>
+        <div class="signin">
+            <header class="public-bar"><Brand/><ThemeSwitch/></header>
+            <main>
+                <div class="signin-panel">
+                    <h1>"Sign in to Koentji"</h1>
+                    <p>"Enter your administrator credentials."</p>
+                    <form method="post" on:submit=handle_submit>
                         <Stack gap=crate::ui::design::StackGap::Loose>
                             <Show when=move || error.get().is_some()>
                                 <div
@@ -74,7 +73,7 @@ pub fn LoginPage() -> impl IntoView {
 
                             <div>
                                 <label for="login-username" class="block text-sm font-medium text-ink-body mb-1">"Username"</label>
-                                <Input id="login-username" value=username required=true placeholder="Enter your username" />
+                                <Input id="login-username" value=username autocomplete="username" required=true placeholder="Enter your username" />
                             </div>
 
                             <div>
@@ -83,6 +82,7 @@ pub fn LoginPage() -> impl IntoView {
                                     id="login-password"
                                     value=password
                                     input_type="password"
+                                    autocomplete="current-password"
                                     required=true
                                     placeholder="Enter your password"
                                 />
@@ -97,8 +97,9 @@ pub fn LoginPage() -> impl IntoView {
                             </Button>
                         </Stack>
                     </form>
-                </Surface>
-            </div>
+                </div>
+                <a href="/quickstart" rel="external">"Read the quickstart guide"</a>
+            </main>
         </div>
     }
 }

@@ -22,7 +22,7 @@ test.describe('analytics page', () => {
     await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
     await expect(page.getByRole('button', { name: '24 Hours' })).toBeVisible();
     await expect(page.getByRole('button', { name: '7 Days' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '30 Days' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true');
 
     // The usage filter's <label for> must resolve to the <select>, or the
     // dropdown has no accessible name at all.
@@ -93,6 +93,7 @@ test.describe('analytics page', () => {
       page.waitForResponse((r) => SNAPSHOT_URL.test(r.url())),
       page.getByRole('button', { name: '7 Days' }).click(),
     ]);
+    await expect(page.getByRole('button', { name: '7 Days' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText(/Failed to load/i)).toHaveCount(0);
 
     await Promise.all([

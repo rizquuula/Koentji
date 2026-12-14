@@ -13,6 +13,7 @@ pub fn Input(
     value: RwSignal<String>,
     #[prop(optional, into)] input_type: Option<&'static str>,
     #[prop(optional)] required: bool,
+    #[prop(optional, into)] autocomplete: Option<&'static str>,
     #[prop(optional, into)] placeholder: Option<&'static str>,
     /// Lowest acceptable numeric value — emitted only for `type="number"`.
     #[prop(optional, into)]
@@ -39,6 +40,7 @@ pub fn Input(
         <input
             id=id
             type=ty
+            autocomplete=autocomplete
             required=required
             placeholder=placeholder
             min=min

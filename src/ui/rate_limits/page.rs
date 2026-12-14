@@ -5,7 +5,7 @@ use crate::server::rate_limit_service::*;
 use crate::ui::design::modal::{ConfirmModal, Modal};
 use crate::ui::design::toast::use_toast;
 use crate::ui::design::{
-    Badge, BadgeTone, Button, ButtonType, ButtonVariant, DataTable, Input, PageHeader, Stack,
+    Badge, BadgeTone, Button, ButtonType, ButtonVariant, Input, PageHeader, Stack,
 };
 use crate::ui::shell::layout::Layout;
 
@@ -22,6 +22,7 @@ pub fn LimitsIntervalPage() -> impl IntoView {
     let confirm_delete_id = RwSignal::new(None::<i32>);
 
     let show_form = RwSignal::new(false);
+    let submitting = RwSignal::new(false);
     let editing = RwSignal::new(None::<RateLimitInterval>);
 
     let open_create = move |_| {
@@ -42,8 +43,10 @@ pub fn LimitsIntervalPage() -> impl IntoView {
     });
 
     let on_form_cancel = Callback::new(move |_: ()| {
-        show_form.set(false);
-        editing.set(None);
+        if !submitting.get_untracked() {
+            show_form.set(false);
+            editing.set(None);
+        }
     });
 
     let handle_toggle_active = move |id: i32, current_active: bool| {
@@ -63,7 +66,7 @@ pub fn LimitsIntervalPage() -> impl IntoView {
                         "Interval activated."
                     });
                 }
-                Err(e) => toast.error(&format!("Failed: {}", e)),
+                Err(e) => toast.error(&format!("Could not change interval status. {e}")),
             }
         });
     };
@@ -77,7 +80,7 @@ pub fn LimitsIntervalPage() -> impl IntoView {
                         refresh_trigger.update(|v| *v += 1);
                         toast.success("Interval deleted.");
                     }
-                    Err(e) => toast.error(&format!("Failed: {}", e)),
+                    Err(e) => toast.error(&format!("Could not delete the interval. {e}")),
                 }
             });
         }
@@ -85,18 +88,18 @@ pub fn LimitsIntervalPage() -> impl IntoView {
 
     view! {
         <Layout active_tab="limits_interval">
-            <div class="space-y-6">
-                <div class="flex justify-between items-center">
+            <div class="management-page">
+                <div class="management-header">
                     <PageHeader
                         title="Rate Limit Intervals"
-                        subtitle="Manage available rate limit interval periods"
+                        subtitle="Define how often subscription quotas reset."
                     />
                     <Button
                         variant=ButtonVariant::Primary
                         on_click=Callback::new(open_create)
                     >
-                        <span class="inline-flex items-center space-x-2">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <span class="management-primary-label">
+                            <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                             </svg>
                             <span>"Add Interval"</span>
@@ -104,77 +107,108 @@ pub fn LimitsIntervalPage() -> impl IntoView {
                     </Button>
                 </div>
 
-                <Suspense fallback=|| view! {
-                    <div class="bg-surface-base rounded-card shadow-raised border border-surface-border p-8 text-center text-ink-disabled">
-                        "Loading..."
+                <Transition fallback=|| view! {
+                    <div class="management-state management-card" role="status">
+                        "Loading rate limit intervals…"
                     </div>
                 }>
                     {move || intervals_resource.get().map(|result| {
                         match result {
-                            Ok(intervals) => view! {
-                                <DataTable headers=vec!["Name", "Display Name", "Duration", "Status", "Actions"]>
-                                    {intervals.into_iter().map(|interval| {
-                                        let interval_edit = interval.clone();
-                                        let id = interval.id;
-                                        let is_active = interval.is_active;
-                                        view! {
-                                            <tr class="hover:bg-surface-subtle">
-                                                <td class="px-6 py-4 text-sm font-mono text-ink-heading">{interval.name.clone()}</td>
-                                                <td class="px-6 py-4 text-sm text-ink-heading">{interval.display_name.clone()}</td>
-                                                <td class="px-6 py-4 text-sm text-ink-muted">{format_duration(interval.duration_seconds)}</td>
-                                                <td class="px-6 py-4">
-                                                    <Badge tone=if interval.is_active { BadgeTone::Success } else { BadgeTone::Neutral }>
-                                                        {if interval.is_active { "Active" } else { "Inactive" }}
-                                                    </Badge>
-                                                </td>
-                                                <td class="px-6 py-4 text-right space-x-2">
-                                                    <button
-                                                        class="text-sm text-brand-600 hover:text-brand-800"
-                                                        on:click=move |_| open_edit(interval_edit.clone())
-                                                    >
-                                                        "Edit"
-                                                    </button>
-                                                    <button
-                                                        class="text-sm text-feedback-warning hover:text-feedback-warning-ink"
-                                                        on:click=move |_| handle_toggle_active(id, is_active)
-                                                    >
-                                                        {if is_active { "Deactivate" } else { "Activate" }}
-                                                    </button>
-                                                    <button
-                                                        class="text-sm text-feedback-danger hover:text-feedback-danger-ink"
-                                                        on:click=move |_| confirm_delete_id.set(Some(id))
-                                                    >
-                                                        "Delete"
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        }
-                                    }).collect::<Vec<_>>()}
-                                </DataTable>
+                            Ok(intervals) if intervals.is_empty() => view! {
+                                <div class="management-state management-card">
+                                    <h2>"No rate limit intervals yet"</h2>
+                                    <p>"Add an interval to set how often a subscription quota resets."</p>
+                                </div>
                             }.into_any(),
-                            Err(e) => view! {
-                                <div class="bg-surface-base rounded-card shadow-raised border border-surface-border p-8 text-center text-feedback-danger">
-                                    {format!("Error: {}", e)}
+                            Ok(intervals) => {
+                                view! {
+                                    <div class="management-card management-table-wrap">
+                                        <table class="management-table management-catalog" role="table" aria-label="Rate limit intervals">
+                                            <thead role="rowgroup">
+                                                <tr role="row">
+                                                    <th role="columnheader" scope="col">"Display Name"</th>
+                                                    <th role="columnheader" scope="col">"Name"</th>
+                                                    <th role="columnheader" scope="col">"Duration"</th>
+                                                    <th role="columnheader" scope="col">"Status"</th>
+                                                    <th role="columnheader" scope="col">"Actions"</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody role="rowgroup">
+                                                {intervals.into_iter().map(|interval| {
+                                                    let id = interval.id;
+                                                    let is_active = interval.is_active;
+                                                    view! {
+                                                        <tr role="row">
+                                                            <td role="cell" data-label="Display Name" class="management-display">{interval.display_name.clone()}</td>
+                                                            <td role="cell" data-label="Name" class="management-code font-mono">{interval.name.clone()}</td>
+                                                            <td role="cell" data-label="Duration" class="management-number">{format_duration(interval.duration_seconds)}</td>
+                                                            <td role="cell" class="management-status">
+                                                                <Badge tone=if is_active { BadgeTone::Success } else { BadgeTone::Neutral }>
+                                                                    {if is_active { "Active" } else { "Inactive" }}
+                                                                </Badge>
+                                                            </td>
+                                                            <td role="cell" class="management-actions">
+                                                                <div>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="management-edit"
+                                                                        on:click=move |_| open_edit(interval.clone())
+                                                                    >
+                                                                        "Edit"
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        on:click=move |_| handle_toggle_active(id, is_active)
+                                                                    >
+                                                                        {if is_active { "Deactivate" } else { "Activate" }}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="management-delete"
+                                                                        on:click=move |_| confirm_delete_id.set(Some(id))
+                                                                    >
+                                                                        "Delete"
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    }
+                                                }).collect::<Vec<_>>()}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                }.into_any()
+                            },
+                            Err(_) => view! {
+                                <div class="management-state management-card" role="alert">
+                                    <h2>"Could not load rate limit intervals"</h2>
+                                    <Button
+                                        variant=ButtonVariant::Secondary
+                                        on_click=Callback::new(move |_| refresh_trigger.update(|v| *v += 1))
+                                    >
+                                        "Try again"
+                                    </Button>
                                 </div>
                             }.into_any(),
                         }
                     })}
-                </Suspense>
-
-                <Show when=move || show_form.get()>
-                    <Modal
-                        show=Signal::derive(move || show_form.get())
-                        on_close=on_form_cancel
-                        title="Rate Limit Interval"
-                    >
-                        <RateLimitIntervalForm
-                            editing=Signal::derive(move || editing.get())
-                            on_submit=on_form_submit
-                            on_cancel=on_form_cancel
-                        />
-                    </Modal>
-                </Show>
+                </Transition>
             </div>
+
+            <Modal
+                show=Signal::derive(move || show_form.get())
+                on_close=on_form_cancel
+                title="Rate Limit Interval"
+            >
+                <Show when=move || show_form.get()>
+                    <RateLimitIntervalForm
+                        editing=Signal::derive(move || editing.get())
+                        submitting=submitting
+                        on_submit=on_form_submit
+                        on_cancel=on_form_cancel
+                    />
+                </Show>
+            </Modal>
 
             <ConfirmModal
                 show=Signal::derive(move || confirm_delete_id.get().is_some())
@@ -190,32 +224,28 @@ pub fn LimitsIntervalPage() -> impl IntoView {
 }
 
 fn format_duration(seconds: i64) -> String {
-    if seconds < 60 {
-        format!("{} second{}", seconds, if seconds == 1 { "" } else { "s" })
-    } else if seconds < 3600 {
-        let mins = seconds / 60;
-        format!("{} minute{}", mins, if mins == 1 { "" } else { "s" })
-    } else if seconds < 86400 {
-        let hours = seconds / 3600;
-        format!("{} hour{}", hours, if hours == 1 { "" } else { "s" })
-    } else if seconds < 604800 {
-        let days = seconds / 86400;
-        format!("{} day{}", days, if days == 1 { "" } else { "s" })
-    } else if seconds < 2592000 {
-        let weeks = seconds / 604800;
-        format!("{} week{}", weeks, if weeks == 1 { "" } else { "s" })
-    } else if seconds < 31536000 {
-        let months = seconds / 2592000;
-        format!("{} month{}", months, if months == 1 { "" } else { "s" })
-    } else {
-        let years = seconds / 31536000;
-        format!("{} year{}", years, if years == 1 { "" } else { "s" })
+    for (unit_seconds, unit) in [
+        (31_536_000, "year"),
+        (2_592_000, "month"),
+        (604_800, "week"),
+        (86_400, "day"),
+        (3_600, "hour"),
+        (60, "minute"),
+    ] {
+        if seconds >= unit_seconds && seconds % unit_seconds == 0 {
+            let amount = seconds / unit_seconds;
+            let plural = if amount == 1 { "" } else { "s" };
+            return format!("{amount} {unit}{plural}");
+        }
     }
+    let plural = if seconds == 1 { "" } else { "s" };
+    format!("{seconds} second{plural}")
 }
 
 #[component]
 fn RateLimitIntervalForm(
     #[prop(into)] editing: Signal<Option<RateLimitInterval>>,
+    submitting: RwSignal<bool>,
     #[prop(into)] on_submit: Callback<()>,
     #[prop(into)] on_cancel: Callback<()>,
 ) -> impl IntoView {
@@ -242,24 +272,36 @@ fn RateLimitIntervalForm(
             .map(|i| i.duration_seconds.to_string())
             .unwrap_or_default(),
     );
-    let submitting = RwSignal::new(false);
+    let form_error = RwSignal::new(None::<String>);
 
     let editing_id = editing.get_untracked().as_ref().map(|i| i.id);
 
     let handle_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        submitting.set(true);
+        if submitting.get_untracked() {
+            return;
+        }
 
         let name = name.get();
         let display_name = display_name.get();
-        let duration_seconds = duration_seconds.get();
+        let Some(duration_seconds) = duration_seconds
+            .get()
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value > 0)
+        else {
+            form_error.set(Some("Enter a positive whole number of seconds.".into()));
+            return;
+        };
 
+        form_error.set(None);
+        submitting.set(true);
         leptos::task::spawn_local(async move {
             let result = if let Some(id) = editing_id {
                 let req = UpdateRateLimitIntervalRequest {
                     name: Some(name),
                     display_name: Some(display_name),
-                    duration_seconds: duration_seconds.parse().ok(),
+                    duration_seconds: Some(duration_seconds),
                     is_active: None,
                 };
                 update_rate_limit_interval(id, req).await.map(|_| ())
@@ -267,20 +309,25 @@ fn RateLimitIntervalForm(
                 let req = CreateRateLimitIntervalRequest {
                     name,
                     display_name,
-                    duration_seconds: duration_seconds.parse().unwrap_or(0),
+                    duration_seconds,
                 };
                 create_rate_limit_interval(req).await.map(|_| ())
             };
 
-            submitting.set(false);
-            if result.is_ok() {
-                on_submit.run(());
+            if submitting.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(_) => on_submit.run(()),
+                Err(e) => {
+                    form_error.set(Some(format!("Could not save the rate limit interval. {e}")))
+                }
             }
         });
     };
 
     view! {
-        <form on:submit=handle_submit>
+        <form class="management-form" on:submit=handle_submit>
             <Stack>
                 <div>
                     <label for="interval-name" class="block text-sm font-medium text-ink-body mb-1">"Name *"</label>
@@ -300,10 +347,17 @@ fn RateLimitIntervalForm(
                         min="1"
                         placeholder="e.g. 10800"
                     />
+                    {move || duration_seconds.get().parse::<i64>().ok().filter(|seconds| *seconds >= 60).map(|seconds| view! {
+                        <p class="management-field-note">{format_duration(seconds)}</p>
+                    })}
                 </div>
-                <div class="flex justify-end space-x-3 pt-4 border-t">
+                {move || form_error.get().map(|message| view! {
+                    <p class="management-error" role="alert">{message}</p>
+                })}
+                <div class="management-form-actions">
                     <Button
                         variant=ButtonVariant::Secondary
+                        disabled=Signal::derive(move || submitting.get())
                         on_click=Callback::new(move |_| on_cancel.run(()))
                     >
                         "Cancel"
@@ -313,7 +367,7 @@ fn RateLimitIntervalForm(
                         button_type=ButtonType::Submit
                         disabled=Signal::derive(move || submitting.get())
                     >
-                        {move || if is_editing() { "Update" } else { "Create" }}
+                        {move || if submitting.get() { "Saving…" } else if is_editing() { "Update" } else { "Create" }}
                     </Button>
                 </div>
             </Stack>

@@ -20,21 +20,25 @@ test.describe('dashboard stats', () => {
     expect(value).toBeGreaterThanOrEqual(3);
   });
 
-  test('date range picker triggers a new stats fetch', async ({ page }) => {
+  test('date range picker keeps filtered statistics separate from live insights', async ({ page }) => {
     await page.goto('/dashboard');
-    // Wait for initial stats fetch to settle.
     await page.waitForLoadState('networkidle');
+    const activeLink = page.getByRole('link', { name: /Active Keys/ });
+    await expect(activeLink).toHaveAttribute('href', '/keys?status=active');
 
-    // The DateRangePicker exposes a select with range options. Pick any non-default.
-    const picker = page.locator('select').first();
-    if (await picker.count()) {
-      const options = await picker.locator('option').allInnerTexts();
-      const other = options.find((o) => !/all/i.test(o));
-      if (other) {
-        await picker.selectOption({ label: other });
-        await page.waitForLoadState('networkidle');
-        await expect(page.getByText('Total Keys').locator('..')).toBeVisible();
-      }
-    }
+    await page.getByLabel('Creation date', { exact: true }).selectOption('7d');
+    await expect(page.getByText('Active Keys', { exact: true })).toBeVisible();
+    await expect(activeLink).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Expiring Soon' })).toBeVisible();
   });
+});
+
+test('dashboard creation shortcut opens a keyboard-ready drawer', async ({ page }) => {
+  await page.goto('/dashboard');
+  await page.getByRole('link', { name: 'Create Key' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Create New API Key' });
+  await expect(drawer.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/keys$/);
 });

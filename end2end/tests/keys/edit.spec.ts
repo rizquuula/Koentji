@@ -13,6 +13,7 @@ test.describe('edit key', () => {
         device_id: DEVICE,
         subscription_type_name: 'free',
         username: 'orig-user',
+        email: 'orig-user@e2e.test',
       });
     });
   });
@@ -35,5 +36,24 @@ test.describe('edit key', () => {
 
     await expect(page.getByRole('heading', { name: 'Edit API Key' })).toHaveCount(0);
     await expect(page.getByRole('row').filter({ hasText: DEVICE })).toContainText('updated-user');
+  });
+
+  test('blank contact fields clear the stored username and email', async ({ page }) => {
+    await page.goto('/keys');
+    const row = page.getByRole('row').filter({ hasText: DEVICE });
+    await row.getByRole('button', { name: 'Edit key' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Edit API Key' });
+    await dialog.getByLabel(/Username/).fill('');
+    await dialog.getByLabel(/Email/).fill('');
+    await dialog.getByRole('button', { name: 'Update Key' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toContainText('Unassigned');
+
+    const { rows } = await withDb((c) => c.query(
+      'SELECT username, email FROM authentication_keys WHERE key = $1',
+      [KEY],
+    ));
+    expect(rows).toEqual([{ username: null, email: null }]);
   });
 });

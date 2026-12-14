@@ -1,80 +1,105 @@
-use crate::models::DashboardStats;
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 
-/// Typed bridge to the global `renderCharts(dataJson)` declared in
-/// `public/js/charts.js`. Previous incarnation smuggled data through
-/// `window.__chartData` + `js_sys::eval("setTimeout(...)")` — neither
-/// survives CSP tightening, and the eval path breaks the moment a
-/// key or subscription label contains a backtick.
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_name = renderCharts)]
-    fn render_charts_js(data_json: &str);
+    #[wasm_bindgen(js_name = renderDashboardChart)]
+    fn render_dashboard_chart(id: &str, data_json: &str);
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = destroyDashboardChart)]
+    fn destroy_dashboard_chart(id: &str);
 }
 
-#[component]
-pub fn Charts(#[prop(into)] stats: Signal<Option<DashboardStats>>) -> impl IntoView {
-    Effect::new(move || {
-        if let Some(stats) = stats.get() {
-            render_charts(&stats);
-        }
-    });
+#[derive(Clone, Copy)]
+pub enum ChartKind {
+    Trend,
+    Subscription,
+    Usage,
+}
 
-    view! {
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
-            <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="text-sm font-medium text-gray-500 mb-4">"Subscription Distribution"</h3>
-                <div class="relative" style="height: 250px">
-                    <canvas id="subscription-chart"></canvas>
-                </div>
-            </div>
-            <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="text-sm font-medium text-gray-500 mb-4">"Rate Limit Usage"</h3>
-                <div class="relative" style="height: 250px">
-                    <canvas id="rate-limit-chart"></canvas>
-                </div>
-            </div>
-            <div class="bg-white rounded-lg shadow p-6">
-                <h3 class="text-sm font-medium text-gray-500 mb-4">"Daily Creation Trend"</h3>
-                <div class="relative" style="height: 250px">
-                    <canvas id="trend-chart"></canvas>
-                </div>
-            </div>
-        </div>
+impl ChartKind {
+    fn presentation(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    ) {
+        match self {
+            Self::Trend => (
+                "trend-chart",
+                "Daily Creation Trend",
+                "Keys created per day in the selected range.",
+                "Date",
+                "No keys created in this range",
+            ),
+            Self::Subscription => (
+                "subscription-chart",
+                "Subscription Distribution",
+                "Keys in the selected date range, grouped by tier.",
+                "Tier",
+                "No keys in this range",
+            ),
+            Self::Usage => (
+                "rate-limit-chart",
+                "Rate Limit Usage",
+                "Daily quota used by non-revoked keys in the selected range.",
+                "Quota used",
+                "No eligible keys in this range",
+            ),
+        }
     }
 }
 
-fn render_charts(stats: &DashboardStats) {
-    let sub_labels: Vec<String> = stats
-        .subscription_distribution
-        .iter()
-        .map(|(l, _)| l.clone())
-        .collect();
-    let sub_values: Vec<i64> = stats
-        .subscription_distribution
-        .iter()
-        .map(|(_, v)| *v)
-        .collect();
-    let rate_labels: Vec<String> = stats
-        .rate_limit_buckets
-        .iter()
-        .map(|(l, _)| l.clone())
-        .collect();
-    let rate_values: Vec<i64> = stats.rate_limit_buckets.iter().map(|(_, v)| *v).collect();
-    let trend_labels: Vec<String> = stats.daily_trend.iter().map(|(l, _)| l.clone()).collect();
-    let trend_values: Vec<i64> = stats.daily_trend.iter().map(|(_, v)| *v).collect();
+#[component]
+pub fn ChartPanel(kind: ChartKind, rows: Vec<(String, i64)>) -> impl IntoView {
+    let (id, title, description, column, empty_text) = kind.presentation();
 
-    let data = serde_json::json!({
-        "subscriptionLabels": sub_labels,
-        "subscriptionValues": sub_values,
-        "rateLimitLabels": rate_labels,
-        "rateLimitValues": rate_values,
-        "trendLabels": trend_labels,
-        "trendValues": trend_values,
-    });
+    let body = if rows.is_empty() {
+        view! { <p class="dashboard-empty dashboard-chart-empty">{empty_text}</p> }.into_any()
+    } else {
+        let data = serde_json::to_string(&rows).expect("chart data serializes");
+        Effect::new(move || render_dashboard_chart(id, &data));
+        on_cleanup(move || {
+            #[cfg(target_arch = "wasm32")]
+            destroy_dashboard_chart(id);
+        });
 
-    if let Ok(json_str) = serde_json::to_string(&data) {
-        render_charts_js(&json_str);
+        view! {
+            <div class="dashboard-plot">
+                <canvas id=id aria-hidden="true"></canvas>
+                <p class="dashboard-plot-fallback">"Chart unavailable. Open the data table to see the values."</p>
+            </div>
+            <details class="dashboard-chart-data">
+                <summary>"View data" <span class="sr-only">{format!(" for {title}")}</span></summary>
+                <div class="dashboard-chart-data-scroll">
+                    <table>
+                        <thead>
+                            <tr><th scope="col">{column}</th><th scope="col">"Keys"</th></tr>
+                        </thead>
+                        <tbody>
+                            {rows.into_iter().map(|(label, count)| view! {
+                                <tr><td>{label}</td><td>{count}</td></tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }.into_any()
+    };
+
+    view! {
+        <div class="dashboard-panel dashboard-chart">
+            <div class="dashboard-panel-header">
+                <div>
+                    <h2>{title}</h2>
+                    <p>{description}</p>
+                </div>
+            </div>
+            {body}
+        </div>
     }
 }

@@ -13,6 +13,9 @@ extern "C" {
 
     #[wasm_bindgen(js_name = renderUsageChart)]
     fn render_usage_chart_js(data_json: &str);
+
+    #[wasm_bindgen(js_name = clearAnalyticsCharts)]
+    pub fn clear_analytics_charts();
 }
 
 /// Serialize the snapshot into the wire payload the JS bridge expects and
@@ -82,50 +85,61 @@ fn denial_reason_color(reason: &str) -> &'static str {
 }
 
 #[component]
-pub fn TrafficPanel() -> impl IntoView {
+pub fn TrafficPanel(totals: Signal<(u64, u64)>) -> impl IntoView {
     view! {
-        <div class="bg-white rounded-lg shadow p-6">
-            <h3 class="text-sm font-medium text-gray-500 mb-4">"Traffic"</h3>
-            <div class="relative" style="height: 300px">
-                <canvas id="traffic-chart"></canvas>
+        <section class="management-card analytics-panel" aria-labelledby="traffic-heading">
+            <div class="analytics-panel-header">
+                <h2 class="analytics-panel-title" id="traffic-heading">"Traffic"</h2>
+                <Show when=move || totals.get() == (0, 0)>
+                    <p class="analytics-note">"No requests in this window"</p>
+                </Show>
             </div>
-        </div>
+            <div class="analytics-chart analytics-traffic">
+                <canvas
+                    id="traffic-chart"
+                    role="img"
+                    aria-label=move || {
+                        let (allowed, denied) = totals.get();
+                        format!("Requests over time. {allowed} allowed and {denied} denied.")
+                    }
+                ></canvas>
+            </div>
+        </section>
     }
 }
 
 #[component]
-pub fn LatencyPanel() -> impl IntoView {
+pub fn LatencyPanel(has_latency: Signal<bool>) -> impl IntoView {
     view! {
-        <div class="bg-white rounded-lg shadow p-6">
-            <h3 class="text-sm font-medium text-gray-500 mb-4">"Latency (ms)"</h3>
-            <div class="relative" style="height: 300px">
-                <canvas id="latency-chart"></canvas>
+        <section class="management-card analytics-panel" aria-labelledby="latency-heading">
+            <div class="analytics-panel-header">
+                <h2 class="analytics-panel-title" id="latency-heading">"Latency (ms)"</h2>
+                <Show when=move || !has_latency.get()>
+                    <p class="analytics-note">"No latency samples in this window"</p>
+                </Show>
             </div>
-        </div>
+            <div class="analytics-chart">
+                <canvas id="latency-chart" role="img" aria-label="p50, p95, and p99 latency over time"></canvas>
+            </div>
+        </section>
     }
 }
 
 #[component]
-pub fn DenialReasonsPanel(has_denials: bool) -> impl IntoView {
-    // Empty state lives in Leptos, not JS: a doughnut with zero slices renders
-    // as a blank ring, so when there are no denials we show plain text instead.
+pub fn DenialReasonsPanel(has_denials: Signal<bool>) -> impl IntoView {
     view! {
-        <div class="bg-white rounded-lg shadow p-6">
-            <h3 class="text-sm font-medium text-gray-500 mb-4">"Denials by reason"</h3>
-            {if has_denials {
-                view! {
-                    <div class="relative" style="height: 300px">
-                        <canvas id="denials-chart"></canvas>
-                    </div>
-                }.into_any()
-            } else {
-                view! {
-                    <div class="flex items-center justify-center text-sm text-gray-500" style="height: 300px">
-                        "No denials in this window"
-                    </div>
-                }.into_any()
-            }}
-        </div>
+        <section class="management-card analytics-panel" aria-labelledby="denials-heading">
+            <div class="analytics-panel-header">
+                <h2 class="analytics-panel-title" id="denials-heading">"Denials by reason"</h2>
+            </div>
+            <Show when=move || has_denials.get() fallback=|| view! {
+                <p class="analytics-chart-empty">"No denials in this window"</p>
+            }>
+                <div class="analytics-chart">
+                    <canvas id="denials-chart" role="img" aria-label="Denied requests grouped by reason"></canvas>
+                </div>
+            </Show>
+        </section>
     }
 }
 
@@ -148,25 +162,20 @@ pub fn render_usage_chart(snapshot: &RateLimitUsageSnapshot, range_is_24h: bool)
 }
 
 #[component]
-pub fn UsagePanel(has_data: bool) -> impl IntoView {
-    // Empty state in Leptos rather than JS: an empty line chart still draws
-    // axes, which reads as "zero" rather than "no data yet".
+pub fn UsageChart(has_data: Signal<bool>, ready: Signal<bool>) -> impl IntoView {
     view! {
-        <div class="bg-white rounded-lg shadow p-6">
-            <h3 class="text-sm font-medium text-gray-500 mb-4">"Rate-limit usage consumed"</h3>
-            {if has_data {
-                view! {
-                    <div class="relative" style="height: 300px">
-                        <canvas id="usage-chart"></canvas>
-                    </div>
-                }.into_any()
-            } else {
-                view! {
-                    <div class="flex items-center justify-center text-sm text-gray-500" style="height: 300px">
-                        "No usage events in this window"
-                    </div>
-                }.into_any()
-            }}
-        </div>
+        <Show when=move || has_data.get() fallback=move || view! {
+            <p class="analytics-chart-empty">
+                {move || if ready.get() {
+                    "No usage events in this window"
+                } else {
+                    "Loading usage…"
+                }}
+            </p>
+        }>
+            <div class="analytics-chart">
+                <canvas id="usage-chart" role="img" aria-label="Rate-limit usage consumed over time"></canvas>
+            </div>
+        </Show>
     }
 }

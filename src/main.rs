@@ -326,6 +326,8 @@ async fn main() -> std::io::Result<()> {
                             <head>
                                 <meta charset="utf-8"/>
                                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                                <link rel="icon" type="image/svg+xml" href="/assets/koentji.svg"/>
+                                <script src=env!("APPEARANCE_JS")></script>
                                 <AutoReload options=leptos_options.clone() />
                                 <HydrationScripts options=leptos_options.clone()/>
                                 // Emits <link rel="stylesheet" href="/pkg/koentji.<hash>.css">
@@ -334,7 +336,7 @@ async fn main() -> std::io::Result<()> {
                                 <HashedStylesheet options=leptos_options.clone() id="leptos"/>
                                 <MetaTags/>
                             </head>
-                            <body class="bg-gray-50 min-h-screen">
+                            <body>
                                 <App/>
                             </body>
                         </html>

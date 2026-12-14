@@ -34,3 +34,5 @@ LICENSE
 
 # Local plans and experimental private runtime configuration
 .plans/
+
+tmp/

@@ -1,0 +1,81 @@
+.skip {
+  position: fixed; top: -100px; left: 10px; z-index: 80; padding: 12px 18px;
+  color: var(--ink); background: var(--panel); border-radius: 8px;
+}
+.skip:focus { top: 10px; }
+.wordmark {
+  display: inline-flex; gap: 10px; align-items: center; color: var(--ink);
+  font-size: 22px; font-weight: 750; letter-spacing: -.055em;
+}
+.wordmark img { flex-shrink: 0; }
+.app-frame, .docs-frame { --rail: 232px; --pad: clamp(20px, 2.5vw, 40px); }
+.navigation {
+  position: fixed; inset: 0 auto 0 0; z-index: 35; width: var(--rail);
+  padding: 0 16px; border-right: 1px solid var(--line); background: var(--panel);
+  display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
+}
+.nav-head, .toolbar, .nav-account, .identity, .nav-link, .crumbs { display: flex; align-items: center; }
+.nav-head { justify-content: space-between; min-height: 78px; padding-inline: 8px; }
+.nav-group { padding-block: 20px; }
+.nav-group + .nav-group { border-top: 1px solid var(--line); }
+.nav-group p {
+  color: var(--muted); font-size: 10.5px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .115em; padding: 0 12px 9px;
+}
+.nav-link {
+  gap: 12px; padding: 0 12px; border-radius: 9px; color: var(--body); font-size: 14px;
+  min-height: 43px; font-weight: 500; margin-block: 3px;
+}
+.nav-link svg { width: 19px; flex-shrink: 0; color: var(--muted); }
+.nav-link:hover { background: var(--soft); color: var(--ink); }
+.nav-link[aria-current] { color: var(--accent); background: var(--tint); font-weight: 650; }
+.nav-link[aria-current] svg { color: inherit; }
+.outbound { margin-left: auto; }
+.outbound svg { width: 15px; }
+.nav-account { margin-top: auto; border-top: 1px solid var(--line); padding: 18px 0; justify-content: space-between; }
+.identity { min-width: 0; gap: 10px; padding-left: 4px; }
+.avatar { font-size: 14px; width: 35px; height: 35px; border-radius: 50%; font-weight: 650; background: var(--tint); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.identity div { min-width: 0; }
+.identity strong { color: var(--ink); font-size: 14px; display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.identity small { color: var(--muted); font-size: 12px; display: block; }
+.nav-account button:hover { color: var(--danger); }
+.page { margin-left: var(--rail); }
+.toolbar {
+  min-height: 62px; border-bottom: 1px solid var(--line); background: var(--panel);
+  padding: 0 var(--pad); gap: 14px;
+}
+.toolbar > :first-child, .rail-switch { margin-left: -8px; }
+.crumbs { gap: 11px; font-size: 13px; color: var(--ink); font-weight: 550; }
+.crumbs span { color: var(--muted); font-weight: 450; }
+.crumbs svg { width: 14px; color: var(--muted); }
+.toolbar .theme-switch { margin-left: auto; margin-right: -6px; }
+.page main { max-width: 1650px; margin-inline: auto; padding: 32px var(--pad) 56px; }
+.page main:focus { outline: 0; }
+.docs-frame main { max-width: 912px; line-height: 1.7; }
+.docs-frame main > div { margin-inline: auto; }
+.docs-frame main .pl-10 { min-width: 0; }
+.docs-frame main .bg-gray-800 span.text-gray-400,
+.docs-frame main .bg-gray-800 span.text-gray-500 { color: #c5d3d1; }
+.docs-frame main h1 { font-size: clamp(1.9rem, 4vw, 2.4rem); }
+.docs-frame main pre { tab-size: 2; font-size: .8125rem; }
+.mobile-only, .nav-backdrop { display: none; }
+@media (min-width: 901px) {
+  [data-rail=compact] :is(.app-frame,.docs-frame) { --rail: 76px; }
+  [data-rail=compact] :is(.nav-group p,.nav-link span,.identity,.nav-head .wordmark span) { display: none; }
+  [data-rail=compact] :is(.nav-head,.nav-link,.nav-account) { padding-inline: 0; justify-content: center; }
+  [data-rail=compact] .nav-account .action-link { font-size: 12px; padding: 4px; background: none; box-shadow: none; color: var(--accent); }
+}
+@media (max-width: 900px) {
+  .app-frame, .docs-frame { --pad: 16px; }
+  .mobile-only { display: grid; }
+  .toolbar { gap: 8px; min-height: 60px; }
+  .toolbar .wordmark { font-size: 19px; gap: 7px; }
+  .toolbar .wordmark img { width: 28px; }
+  .crumbs, .rail-switch { display: none; }
+  .navigation { display: none; width: min(295px, 88vw); }
+  .menu-open .navigation { display: flex; }
+  .menu-open .nav-backdrop { display: block; position: fixed; inset: 0; background: #061e1a80; z-index: 34; }
+  .page { margin: 0; }
+  .page main { padding-block: 22px 44px; }
+  .docs-frame main .pl-10 { padding-left: 0; }
+}

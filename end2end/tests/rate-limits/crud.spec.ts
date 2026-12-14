@@ -4,7 +4,7 @@ import { withDb } from '../../fixtures/db';
 const TEST_INTERVAL = {
   name: `e2e_interval_${Date.now()}`,
   display: 'E2E Interval',
-  duration: '42',
+  duration: '90',
 };
 
 async function cleanup() {
@@ -27,7 +27,9 @@ test.describe('rate limit intervals CRUD', () => {
 
     await modal.locator('button[type="submit"]').click();
 
-    await expect(page.getByRole('cell', { name: TEST_INTERVAL.name })).toBeVisible();
+    const row = page.getByRole('row').filter({ hasText: TEST_INTERVAL.name });
+    await expect(row.getByRole('cell', { name: TEST_INTERVAL.name })).toBeVisible();
+    await expect(row.getByRole('cell', { name: '90 seconds', exact: true })).toBeVisible();
     await expect(page.getByText(/Rate limit interval saved successfully/i)).toBeVisible();
   });
 

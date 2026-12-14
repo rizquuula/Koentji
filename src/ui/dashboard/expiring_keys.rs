@@ -1,12 +1,10 @@
 use crate::models::{DashboardInsights, ExpiringKey};
-use crate::ui::design::{Badge, BadgeTone, DataTable, Surface};
+use crate::ui::design::{Badge, BadgeTone};
 use crate::ui::tz::{to_local, use_tz_offset};
 use leptos::prelude::*;
 
 /// Truncate a long API key for display: first 8 chars + "…" + last 4. Short
-/// keys (≤ 13 chars) pass through unchanged; the full key rides in the cell's
-/// `title`. Mirrors the analytics tables' idiom so keys read identically
-/// across the dashboard and the analytics page.
+/// keys (≤ 13 chars) pass through unchanged.
 fn truncate_key(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     if chars.len() <= 13 {
@@ -56,52 +54,70 @@ pub fn ExpiringKeys(#[prop(into)] insights: Signal<Option<DashboardInsights>>) -
     let tz = use_tz_offset();
 
     view! {
-        <Surface padded=true>
-            <h2 class="text-sm font-medium text-ink-muted mb-4">"Expiring Soon"</h2>
+        <div class="dashboard-panel dashboard-expiring">
+            <div class="dashboard-panel-header">
+                <span class="dashboard-icon" data-tone="expired">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10.3 4.9 3 18a1.6 1.6 0 0 0 1.4 2.4h15.2A1.6 1.6 0 0 0 21 18L13.7 4.9a2 2 0 0 0-3.4 0ZM12 9v4.5m0 3.5h.01"/>
+                    </svg>
+                </span>
+                <div>
+                    <h2>"Expiring Soon"</h2>
+                    <p>"Active keys due in the next 90 days."</p>
+                </div>
+                <a class="dashboard-panel-link" href="/keys?status=expiring" aria-label="View expiring keys">
+                    "View keys"
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12h14m-5-5 5 5-5 5"/>
+                    </svg>
+                </a>
+            </div>
             <Show
                 when=move || !rows.get().is_empty()
                 fallback=|| view! {
-                    <p class="text-sm text-ink-muted py-4">
-                        "No keys expiring in the next 90 days"
-                    </p>
+                    <div class="dashboard-empty dashboard-expiring-empty">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-4-9 2.5 2.5L16 9"/>
+                        </svg>
+                        <p>"No keys expiring in the next 90 days"</p>
+                    </div>
                 }
             >
-                <DataTable headers=vec!["Key", "Owner", "Expires", "Days left"]>
+                <ul class="dashboard-expiry-list" role="list" aria-label="Upcoming expirations" tabindex="0">
                     <For
                         each=move || rows.get()
                         key=|r| r.key.clone()
                         let:row
                     >
                         {
-                            let full_key = row.key.clone();
-                            let truncated = truncate_key(&row.key);
+                            let short_key = truncate_key(&row.key);
                             let owner = owner_label(&row);
                             let expired_at = row.expired_at;
+                            let iso_date = expired_at.to_rfc3339();
                             let expires =
                                 move || to_local(expired_at, tz.get()).format("%d %b %Y").to_string();
                             let tone = days_left_tone(row.days_left);
                             let label = days_left_label(row.days_left);
                             view! {
-                                <tr>
-                                    <td class="px-6 py-3 text-sm font-mono text-ink-heading" title=full_key>
-                                        {truncated}
-                                    </td>
-                                    <td class="px-6 py-3 text-sm text-ink-subdued">
-                                        {owner}
-                                    </td>
-                                    <td class="px-6 py-3 text-sm text-ink-subdued">
-                                        {expires}
-                                    </td>
-                                    <td class="px-6 py-3 text-sm">
+                                <li class="dashboard-expiry-row">
+                                    <div>
+                                        <code>{short_key}</code>
+                                        <span>{owner}</span>
+                                    </div>
+                                    <div>
                                         <Badge tone=tone>{label}</Badge>
-                                    </td>
-                                </tr>
+                                        <time datetime=iso_date>{expires}</time>
+                                    </div>
+                                </li>
                             }
                         }
                     </For>
-                </DataTable>
+                </ul>
+                <Show when=move || rows.get().len() == 10>
+                    <p class="dashboard-list-caption">"Showing the 10 soonest expirations"</p>
+                </Show>
             </Show>
-        </Surface>
+        </div>
     }
 }
 

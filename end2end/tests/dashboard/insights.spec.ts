@@ -17,13 +17,11 @@ async function gotoDashboard(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 }
 
-// The Surface card that wraps a panel — located from its heading. Surface
-// renders `shadow-raised`, which `contains(@class,"shadow")` matches, mirroring
-// the analytics spec's scoping idiom.
+// Find the panel that contains the requested heading.
 function panelFor(page: Page, heading: string): Locator {
   return page
     .getByRole('heading', { name: heading })
-    .locator('xpath=ancestor::div[contains(@class,"shadow")][1]');
+    .locator('xpath=ancestor::div[contains(@class,"dashboard-panel ") or @class="dashboard-panel"][1]');
 }
 
 // A panel shows EITHER the named column headers OR its documented empty state.
@@ -50,18 +48,22 @@ test.describe('dashboard insights', () => {
       await expect(page.getByRole('heading', { name: heading })).toBeVisible();
     }
 
-    await expect(page.getByText(/Failed to load/i)).toHaveCount(0);
+    await expect(page.getByText(/couldn’t load/i)).toHaveCount(0);
   });
 
-  test('Expiring Soon shows the expiry table or its empty state', async ({ page }) => {
+  test('Expiring Soon shows upcoming expirations or its empty state', async ({ page }) => {
     await gotoDashboard(page);
 
     const panel = panelFor(page, 'Expiring Soon');
-    await expectTableOrEmpty(
-      panel,
-      ['Key', 'Owner', 'Expires', 'Days left'],
-      'No keys expiring in the next 90 days',
+    await expect(panel.getByRole('link', { name: 'View expiring keys' })).toHaveAttribute(
+      'href', '/keys?status=expiring',
     );
+    const rows = panel.getByRole('list', { name: 'Upcoming expirations' }).getByRole('listitem');
+    if (await rows.count()) {
+      await expect(rows.first()).toBeVisible();
+    } else {
+      await expect(panel.getByText('No keys expiring in the next 90 days')).toBeVisible();
+    }
   });
 
   test('Tier Health shows one row per tier or its empty state', async ({ page }) => {
@@ -100,6 +102,6 @@ test.describe('dashboard insights', () => {
     const panel = panelFor(page, 'Key Hygiene');
     // Each sub-section renders its DataTable or its own empty state; the panel
     // as a whole must show no error and at least the two sub-headings above.
-    await expect(panel.getByText(/Failed to load/i)).toHaveCount(0);
+    await expect(panel.getByText(/couldn’t load/i)).toHaveCount(0);
   });
 });

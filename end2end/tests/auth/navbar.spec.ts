@@ -13,7 +13,7 @@ test.describe('navbar — guest', () => {
     await expect(nav.getByRole('link', { name: /^Dashboard$/ })).toHaveCount(0);
     await expect(nav.getByRole('link', { name: /^Keys$/ })).toHaveCount(0);
     await expect(nav.getByRole('link', { name: /^Subscriptions$/ })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: /^Limits Interval$/ })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: /^Rate Limits$/ })).toHaveCount(0);
 
     // Public tabs should appear.
     await expect(nav.getByRole('link', { name: /^Quickstart$/ })).toBeVisible();
@@ -37,7 +37,7 @@ test.describe('navbar — authenticated', () => {
     await expect(nav.getByRole('link', { name: /^Dashboard$/ })).toBeVisible();
     await expect(nav.getByRole('link', { name: /^Keys$/ })).toBeVisible();
     await expect(nav.getByRole('link', { name: /^Subscriptions$/ })).toBeVisible();
-    await expect(nav.getByRole('link', { name: /^Limits Interval$/ })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /^Rate Limits$/ })).toBeVisible();
     await expect(nav.getByText(ADMIN_USERNAME)).toBeVisible();
     await expect(nav.getByRole('button', { name: /Logout/i })).toBeVisible();
     await expect(nav.getByRole('link', { name: /^Login$/ })).toHaveCount(0);

@@ -14,7 +14,7 @@ use leptos::prelude::*;
 #[component]
 pub fn DataTable(headers: Vec<&'static str>, children: Children) -> impl IntoView {
     view! {
-        <div class="bg-surface-base rounded-card shadow-raised border border-surface-border overflow-hidden">
+        <div class="bg-surface-base rounded-card shadow-raised border border-surface-border overflow-x-auto">
             <table class="w-full">
                 <thead class="bg-surface-subtle">
                     <tr>

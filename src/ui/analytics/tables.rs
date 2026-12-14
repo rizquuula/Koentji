@@ -15,7 +15,7 @@ pub fn deny_rate_pct(requests: u64, denied: u64) -> f64 {
 
 /// Truncate a long API key for display: first 8 chars + "…" + last 4. Short
 /// keys (≤ 13 chars, so the ellipsised form wouldn't actually be shorter)
-/// pass through unchanged. The full key still rides in the cell's `title`.
+/// pass through unchanged.
 pub fn truncate_key(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     if chars.len() <= 13 {
@@ -88,21 +88,19 @@ const EYE_OFF_ICON_PATH: &str = "M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8
 /// A monospace API-key cell: the truncated key plus an eye button that
 /// reveals/hides the full value. The full key already rides in the analytics
 /// rows on the client, so reveal is a local visual toggle — no server fetch,
-/// mirroring the device-id reveal on the keys page. The full key stays in the
-/// wrapper's `title` so hover surfaces it in either state.
+/// mirroring the device-id reveal on the keys page.
 #[component]
 fn RevealableKey(full: String) -> impl IntoView {
     let truncated = truncate_key(&full);
     let shown = RwSignal::new(false);
-    let full_text = full.clone();
+    let full_text = full;
     view! {
-        <div class="flex items-center space-x-2" title=full.clone()>
+        <div class="analytics-key">
             <span>
                 {move || if shown.get() { full_text.clone() } else { truncated.clone() }}
             </span>
             <button
                 type="button"
-                class="text-blue-500 hover:text-blue-700 text-xs shrink-0"
                 on:click=move |_| shown.update(|s| *s = !*s)
                 title=move || if shown.get() { "Hide key" } else { "Reveal key" }
                 aria-label=move || if shown.get() { "Hide full key" } else { "Reveal full key" }
@@ -162,59 +160,49 @@ pub fn BusiestKeysTable(rows: Vec<KeyTrafficRow>) -> impl IntoView {
     // from UTC to the viewer's zone once the browser offset lands post-hydration.
     let tz = use_tz_offset();
     view! {
-        <div class="bg-white rounded-lg shadow overflow-hidden">
-            <div class="px-6 py-4 border-b">
-                <h3 class="text-sm font-medium text-gray-500">"Busiest keys"</h3>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-gray-50 border-b">
-                        <tr>
-                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">"User"</th>
-                            <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">"Requests"</th>
-                            <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">"Deny rate"</th>
-                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">"Last seen"</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <For
-                            each=move || rows.clone()
-                            key=|r| r.auth_key.clone()
-                            let:row
-                        >
-                            {
-                                let full_key = row.auth_key.clone();
-                                let username = row.username.clone();
-                                let deny = deny_rate_pct(row.requests, row.denied);
-                                let last_seen_unix = row.last_seen_unix;
-                                view! {
-                                    <tr class="border-b last:border-0">
-                                        <td class="px-4 py-3 text-sm text-gray-900">
-                                            <UserKeyCell username=username full=full_key/>
-                                        </td>
-                                        <td class="px-4 py-3 text-sm text-right text-gray-700">
-                                            {row.requests.to_string()}
-                                        </td>
-                                        <td class="px-4 py-3 text-sm text-right text-gray-700">
-                                            {format!("{deny:.1}%")}
-                                        </td>
-                                        <td class="px-4 py-3 text-sm text-gray-500">
-                                            {move || format_last_seen(last_seen_unix, tz.get())}
-                                        </td>
-                                    </tr>
-                                }
-                            }
-                        </For>
-                        <Show when=move || is_empty>
-                            <tr>
-                                <td colspan="4" class="px-4 py-8 text-center text-gray-500">
-                                    "No traffic in this window"
+        <div class="management-card management-table-wrap analytics-table shadow">
+            <h2 class="analytics-panel-title" id="busiest-heading">"Busiest keys"</h2>
+            <table class="management-table" role="table" aria-labelledby="busiest-heading">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th role="columnheader" scope="col">"User"</th>
+                        <th role="columnheader" scope="col" class="analytics-stat">"Requests"</th>
+                        <th role="columnheader" scope="col" class="analytics-stat">"Deny rate"</th>
+                        <th role="columnheader" scope="col">"Last seen"</th>
+                    </tr>
+                </thead>
+                <tbody role="rowgroup">
+                    {rows.into_iter().map(|row| {
+                        let full_key = row.auth_key;
+                        let username = row.username;
+                        let deny = deny_rate_pct(row.requests, row.denied);
+                        let last_seen_unix = row.last_seen_unix;
+                        view! {
+                            <tr role="row">
+                                <td role="cell">
+                                    <UserKeyCell username=username full=full_key/>
+                                </td>
+                                <td role="cell" data-label="Requests" class="analytics-stat">
+                                    {row.requests.to_string()}
+                                </td>
+                                <td role="cell" data-label="Deny rate" class="analytics-stat">
+                                    {format!("{deny:.1}%")}
+                                </td>
+                                <td role="cell" data-label="Last seen">
+                                    {move || format_last_seen(last_seen_unix, tz.get())}
                                 </td>
                             </tr>
-                        </Show>
-                    </tbody>
-                </table>
-            </div>
+                        }
+                    }).collect::<Vec<_>>()}
+                    <Show when=move || is_empty>
+                        <tr role="row">
+                            <td colspan="4" role="cell" class="analytics-empty-cell">
+                                "No traffic in this window"
+                            </td>
+                        </tr>
+                    </Show>
+                </tbody>
+            </table>
         </div>
     }
 }
@@ -223,84 +211,74 @@ pub fn BusiestKeysTable(rows: Vec<KeyTrafficRow>) -> impl IntoView {
 pub fn QuotaPressureTable(rows: Vec<QuotaPressureRow>) -> impl IntoView {
     let is_empty = rows.is_empty();
     view! {
-        <div class="bg-white rounded-lg shadow overflow-hidden">
-            <div class="px-6 py-4 border-b">
-                <h3 class="text-sm font-medium text-gray-500">"Quota pressure"</h3>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-gray-50 border-b">
-                        <tr>
-                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">"User"</th>
-                            <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">"Remaining"</th>
-                            <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">"Limit"</th>
-                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">"% remaining"</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <For
-                            each=move || rows.clone()
-                            key=|r| r.auth_key.clone()
-                            let:row
-                        >
-                            {
-                                let full_key = row.auth_key.clone();
-                                let username = row.username.clone();
-                                let remaining = trim_decimals(row.remaining);
-                                // Deleted-from-Postgres keys show "—" and no bar.
-                                let limit_label = row
-                                    .limit
-                                    .map(trim_decimals)
-                                    .unwrap_or_else(|| "—".to_string());
-                                let pct = percent_remaining(row.remaining, row.limit);
-                                view! {
-                                    <tr class="border-b last:border-0">
-                                        <td class="px-4 py-3 text-sm text-gray-900">
-                                            <UserKeyCell username=username full=full_key/>
-                                        </td>
-                                        <td class="px-4 py-3 text-sm text-right text-gray-700">
-                                            {remaining}
-                                        </td>
-                                        <td class="px-4 py-3 text-sm text-right text-gray-700">
-                                            {limit_label}
-                                        </td>
-                                        <td class="px-4 py-3 text-sm">
-                                            {match pct {
-                                                Some(p) => {
-                                                    let bar = quota_bar_class(p);
-                                                    view! {
-                                                        <div class="flex items-center space-x-2">
-                                                            <div class="w-24 bg-gray-200 rounded-full h-2">
-                                                                <div
-                                                                    class=format!("h-2 rounded-full {bar}")
-                                                                    style=format!("width: {p}%")
-                                                                />
-                                                            </div>
-                                                            <span class="text-[10px] text-gray-500">
-                                                                {format!("{p:.0}%")}
-                                                            </span>
-                                                        </div>
-                                                    }.into_any()
-                                                }
-                                                None => view! {
-                                                    <span class="text-gray-400">"—"</span>
-                                                }.into_any(),
-                                            }}
-                                        </td>
-                                    </tr>
-                                }
-                            }
-                        </For>
-                        <Show when=move || is_empty>
-                            <tr>
-                                <td colspan="4" class="px-4 py-8 text-center text-gray-500">
-                                    "No active keys in this window"
+        <div class="management-card management-table-wrap analytics-table shadow">
+            <h2 class="analytics-panel-title" id="quota-heading">"Quota pressure"</h2>
+            <table class="management-table" role="table" aria-labelledby="quota-heading">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th role="columnheader" scope="col">"User"</th>
+                        <th role="columnheader" scope="col" class="analytics-stat">"Remaining"</th>
+                        <th role="columnheader" scope="col" class="analytics-stat">"Limit"</th>
+                        <th role="columnheader" scope="col">"% remaining"</th>
+                    </tr>
+                </thead>
+                <tbody role="rowgroup">
+                    {rows.into_iter().map(|row| {
+                        let full_key = row.auth_key;
+                        let username = row.username;
+                        let remaining = trim_decimals(row.remaining);
+                        // Deleted-from-Postgres keys show "—" and no bar.
+                        let limit_label = row
+                            .limit
+                            .map(trim_decimals)
+                            .unwrap_or_else(|| "—".to_string());
+                        let pct = percent_remaining(row.remaining, row.limit);
+                        view! {
+                            <tr role="row">
+                                <td role="cell">
+                                    <UserKeyCell username=username full=full_key/>
+                                </td>
+                                <td role="cell" data-label="Remaining" class="analytics-stat">
+                                    {remaining}
+                                </td>
+                                <td role="cell" data-label="Limit" class="analytics-stat">
+                                    {limit_label}
+                                </td>
+                                <td role="cell" data-label="% remaining">
+                                    {match pct {
+                                        Some(p) => {
+                                            let bar = quota_bar_class(p);
+                                            view! {
+                                                <div class="analytics-quota">
+                                                    <div class="analytics-quota-track" aria-hidden="true">
+                                                        <div
+                                                            class=format!("h-2 rounded-full {bar}")
+                                                            style=format!("width: {p}%")
+                                                        />
+                                                    </div>
+                                                    <span>
+                                                        {format!("{p:.0}%")}
+                                                    </span>
+                                                </div>
+                                            }.into_any()
+                                        }
+                                        None => view! {
+                                            <span class="text-gray-400">"—"</span>
+                                        }.into_any(),
+                                    }}
                                 </td>
                             </tr>
-                        </Show>
-                    </tbody>
-                </table>
-            </div>
+                        }
+                    }).collect::<Vec<_>>()}
+                    <Show when=move || is_empty>
+                        <tr role="row">
+                            <td colspan="4" role="cell" class="analytics-empty-cell">
+                                "No active keys in this window"
+                            </td>
+                        </tr>
+                    </Show>
+                </tbody>
+            </table>
         </div>
     }
 }

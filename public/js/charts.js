@@ -1,107 +1,195 @@
-// Dashboard chart renderer. The Rust side calls the exported
-// `renderCharts(dataJson)` global via a typed `#[wasm_bindgen]` extern
-// — no `eval`, no `window.__chartData` smuggling.
-//
-// The argument is a JSON *string* so the wasm → JS crossing stays a
-// single primitive value. The body defers via setTimeout so canvas
-// elements are live in the DOM before Chart.js probes them.
+// The dashboard passes chart series as JSON over the wasm-bindgen bridge.
+const dashboardCharts = new Map();
+const dayMs = 86_400_000;
+const chartDay = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC', month: 'short', day: 'numeric'
+});
+const chartFullDay = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric'
+});
 
-let subscriptionChart = null;
-let rateLimitChart = null;
-let trendChart = null;
+function renderDashboardChart(id, dataJson) {
+    destroyDashboardChart(id);
+    if (typeof Chart !== 'function') return;
 
-const CHART_COLORS = [
-    '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
-    '#8B5CF6', '#EC4899', '#14B8A6', '#F97316'
-];
-
-function renderCharts(dataJson) {
-    setTimeout(function() {
-        if (typeof dataJson !== 'string' || dataJson.length === 0) return;
-        let data;
-        try {
-            data = JSON.parse(dataJson);
-        } catch (_) {
-            return;
-        }
-        renderChartsImpl(data);
-    }, 0);
+    const state = { rows: JSON.parse(dataJson), chart: null, frame: null };
+    state.frame = requestAnimationFrame(() => {
+        state.frame = null;
+        const canvas = document.getElementById(id);
+        if (canvas) drawDashboardChart(canvas, state);
+    });
+    dashboardCharts.set(id, state);
 }
 
-function renderChartsImpl(data) {
-    // Subscription Pie Chart
-    const subCtx = document.getElementById('subscription-chart');
-    if (subCtx) {
-        if (subscriptionChart) subscriptionChart.destroy();
-        subscriptionChart = new Chart(subCtx, {
-            type: 'pie',
-            data: {
-                labels: data.subscriptionLabels,
-                datasets: [{
-                    data: data.subscriptionValues,
-                    backgroundColor: CHART_COLORS.slice(0, data.subscriptionLabels.length),
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { position: 'bottom', labels: { boxWidth: 12, padding: 10 } }
-                }
-            }
-        });
-    }
+function destroyDashboardChart(id) {
+    const state = dashboardCharts.get(id);
+    if (!state) return;
 
-    // Rate Limit Bar Chart
-    const rateCtx = document.getElementById('rate-limit-chart');
-    if (rateCtx) {
-        if (rateLimitChart) rateLimitChart.destroy();
-        rateLimitChart = new Chart(rateCtx, {
-            type: 'bar',
-            data: {
-                labels: data.rateLimitLabels,
-                datasets: [{
-                    label: 'Keys',
-                    data: data.rateLimitValues,
-                    backgroundColor: ['#10B981', '#F59E0B', '#F97316', '#EF4444'],
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
-                }
-            }
-        });
-    }
+    cancelAnimationFrame(state.frame);
+    state.chart?.canvas?.parentElement?.classList.remove('dashboard-plot-ready');
+    state.chart?.destroy();
+    dashboardCharts.delete(id);
+}
 
-    // Daily Trend Line Chart
-    const trendCtx = document.getElementById('trend-chart');
-    if (trendCtx) {
-        if (trendChart) trendChart.destroy();
-        trendChart = new Chart(trendCtx, {
+document.addEventListener('koentji-theme', () => {
+    for (const state of dashboardCharts.values()) {
+        if (state.chart?.canvas.isConnected) {
+            const canvas = state.chart.canvas;
+            state.chart.destroy();
+            drawDashboardChart(canvas, state);
+        }
+    }
+});
+
+function drawDashboardChart(canvas, state) {
+    const styles = getComputedStyle(canvas);
+    const color = (token) => styles.getPropertyValue(token).trim();
+    const colors = {
+        ink: color('--ink'),
+        muted: color('--muted'),
+        line: color('--line'),
+        panel: color('--panel'),
+        accent: color('--accent'),
+        fill: color('--chart-trend-fill'),
+        palette: Array.from({ length: 8 }, (_, i) => color(`--chart-color-${i + 1}`)),
+        usage: Array.from({ length: 4 }, (_, i) => color(`--chart-usage-${i + 1}`)),
+    };
+    const dataset = dashboardConfig(canvas.id, state.rows, colors);
+    const { plugins, ...extraOptions } = dataset.options;
+    canvas.parentElement.classList.add('dashboard-plot-ready');
+    state.chart = new Chart(canvas, {
+        type: dataset.type,
+        data: dataset.data,
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            color: colors.muted,
+            font: { family: styles.fontFamily, size: 11 },
+            plugins: {
+                legend: { display: false },
+                ...plugins,
+                tooltip: {
+                    backgroundColor: colors.panel,
+                    titleColor: colors.ink,
+                    bodyColor: colors.ink,
+                    borderColor: colors.line,
+                    borderWidth: 1,
+                    padding: 10,
+                    ...plugins?.tooltip,
+                },
+            },
+            ...extraOptions,
+        }
+    });
+}
+
+function dashboardConfig(id, rows, colors) {
+    const countAxis = {
+        beginAtZero: true,
+        border: { display: false, dash: [3, 4] },
+        grid: { color: colors.line, drawTicks: false },
+        ticks: { color: colors.muted, precision: 0, maxTicksLimit: 5, padding: 9 },
+    };
+    const timeAxis = {
+        border: { display: false },
+        grid: { display: false },
+        ticks: { color: colors.muted, maxTicksLimit: 6, padding: 7 },
+    };
+
+    if (id === 'trend-chart') {
+        const points = [];
+        for (const [date, count] of rows) {
+            const day = Date.parse(`${date}T00:00:00Z`) / dayMs;
+            if (!Number.isFinite(day)) continue;
+
+            // Put zeros at both ends of a gap so calendar time and the flat
+            // stretch without issuance remain visible without filling long gaps.
+            const lastDay = points.at(-1)?.x;
+            if (lastDay != null && day - lastDay > 1) {
+                points.push({ x: lastDay + 1, y: 0 });
+                if (day - lastDay > 2) points.push({ x: day - 1, y: 0 });
+            }
+            points.push({ x: day, y: count });
+        }
+
+        return {
             type: 'line',
             data: {
-                labels: data.trendLabels,
                 datasets: [{
-                    label: 'Keys Created',
-                    data: data.trendValues,
-                    borderColor: '#3B82F6',
-                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    label: 'Keys created',
+                    data: points,
+                    borderColor: colors.accent,
+                    backgroundColor: colors.fill,
+                    borderWidth: 2,
+                    pointRadius: points.length > 10 ? 0 : 3,
+                    pointHoverRadius: 5,
+                    pointHitRadius: 12,
+                    pointBackgroundColor: colors.accent,
                     fill: true,
-                    tension: 0.3,
                 }]
             },
             options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
+                interaction: { mode: 'nearest', intersect: false, axis: 'x' },
                 scales: {
-                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
-                }
-            }
-        });
+                    x: {
+                        ...timeAxis,
+                        type: 'linear',
+                        bounds: 'data',
+                        ticks: {
+                            ...timeAxis.ticks,
+                            precision: 0,
+                            callback: (value) => chartDay.format(value * dayMs),
+                        },
+                    },
+                    y: countAxis,
+                },
+                plugins: {
+                    tooltip: { callbacks: { title: ([item]) => chartFullDay.format(item.parsed.x * dayMs) } },
+                },
+            },
+        };
     }
+
+    if (id === 'subscription-chart') {
+        return {
+            type: 'doughnut',
+            data: {
+                labels: rows.map(([label]) => label),
+                datasets: [{
+                    data: rows.map(([, count]) => count),
+                    backgroundColor: rows.map((_, i) => colors.palette[i % colors.palette.length]),
+                    borderColor: colors.panel,
+                    borderWidth: 2,
+                    hoverOffset: 3,
+                }],
+            },
+            options: {
+                cutout: '69%',
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { color: colors.muted, usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 14 },
+                    },
+                },
+            },
+        };
+    }
+
+    const buckets = ['0-25%', '25-50%', '50-75%', '75-100%'];
+    const values = new Map(rows);
+    return {
+        type: 'bar',
+        data: {
+            labels: buckets.map((bucket) => bucket.replace('-', '–')),
+            datasets: [{
+                label: 'Keys',
+                data: buckets.map((bucket) => values.get(bucket) ?? 0),
+                backgroundColor: colors.usage,
+                borderRadius: 5,
+                maxBarThickness: 52,
+            }],
+        },
+        options: { scales: { x: timeAxis, y: countAxis } },
+    };
 }

@@ -138,6 +138,12 @@ pub struct CreateKeyRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateKeyRequest {
+    // Form encoding treats an empty Option<String> as absent. Separate flags
+    // make an explicit clear distinguishable from a partial update.
+    #[serde(default)]
+    pub clear_username: bool,
+    #[serde(default)]
+    pub clear_email: bool,
     pub device_id: Option<String>,
     pub username: Option<String>,
     pub email: Option<String>,

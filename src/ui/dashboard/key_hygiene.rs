@@ -1,5 +1,5 @@
 use crate::models::{DashboardInsights, HygieneKey};
-use crate::ui::design::{Badge, BadgeTone, DataTable, Surface};
+use crate::ui::design::{Badge, BadgeTone, DataTable};
 use leptos::prelude::*;
 
 /// Truncate a long API key for display: first 8 chars + "…" + last 4. Short
@@ -64,9 +64,14 @@ pub fn KeyHygiene(#[prop(into)] insights: Signal<Option<DashboardInsights>>) -> 
     let dormant_total = Signal::derive(move || hygiene.get().dormant_total);
 
     view! {
-        <Surface padded=true>
-            <h2 class="text-sm font-medium text-ink-muted mb-4">"Key Hygiene"</h2>
-            <div class="space-y-6">
+        <div class="dashboard-panel">
+            <div class="dashboard-panel-header">
+                <div>
+                    <h2>"Key Hygiene"</h2>
+                    <p>"Keys awaiting a device or with full quota."</p>
+                </div>
+            </div>
+            <div class="dashboard-hygiene-grid">
                 <HygieneSection
                     title="Unclaimed"
                     rows=unclaimed
@@ -82,7 +87,7 @@ pub fn KeyHygiene(#[prop(into)] insights: Signal<Option<DashboardInsights>>) -> 
                     show_device=true
                 />
             </div>
-        </Surface>
+        </div>
     }
 }
 
@@ -112,8 +117,8 @@ fn HygieneSection(
 
     view! {
         <div>
-            <div class="flex items-center gap-2 mb-3">
-                <h3 class="text-sm font-medium text-ink-heading">{title}</h3>
+            <div class="dashboard-hygiene-title">
+                <h3>{title}</h3>
                 <Show when=move || has_population.get()>
                     <Badge tone=BadgeTone::Warning>
                         {move || count_label.get()}
@@ -123,9 +128,10 @@ fn HygieneSection(
             <Show
                 when=move || has_rows.get()
                 fallback=move || view! {
-                    <p class="text-sm text-ink-muted py-4">{empty_label}</p>
+                    <p class="dashboard-empty">{empty_label}</p>
                 }
             >
+                <div class="dashboard-data-scroll" tabindex="0" role="region" aria-label=format!("{title} keys table")>
                 <DataTable headers=headers.clone()>
                     <For
                         each=move || rows.get()
@@ -133,7 +139,6 @@ fn HygieneSection(
                         let:row
                     >
                         {
-                            let full_key = row.key.clone();
                             let truncated = truncate_key(&row.key);
                             let owner = owner_label(&row);
                             let age = age_label(row.age_days);
@@ -152,7 +157,7 @@ fn HygieneSection(
                             });
                             view! {
                                 <tr>
-                                    <td class="px-6 py-3 text-sm font-mono text-ink-heading" title=full_key>
+                                    <td class="px-6 py-3 text-sm font-mono text-ink-heading">
                                         {truncated}
                                     </td>
                                     <td class="px-6 py-3 text-sm text-ink-subdued">
@@ -167,8 +172,9 @@ fn HygieneSection(
                         }
                     </For>
                 </DataTable>
+                </div>
                 <Show when=move || is_capped.get()>
-                    <p class="text-xs text-ink-muted mt-2">
+                    <p class="dashboard-list-caption">
                         {move || caption.get().unwrap_or_default()}
                     </p>
                 </Show>
