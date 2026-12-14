@@ -2,6 +2,10 @@
 // Leptos has mounted the canvases for the current report.
 const analyticsCharts = new Map();
 const analyticsTimers = new Map();
+const analyticsCount = new Intl.NumberFormat('en');
+const denialPalette = [
+    'RateLimitExceeded', 'Expired', 'FreeTrialEnded', 'Revoked', 'UnknownKey', 'BackendError',
+];
 let lastAnalyticsData;
 let lastUsageData;
 
@@ -68,9 +72,9 @@ function analyticsColor(style, token, fallback) {
 }
 
 function analyticsOptions(style) {
-    const ink = analyticsColor(style, '--ink', '#172b26');
-    const muted = analyticsColor(style, '--muted', '#576861');
-    const line = analyticsColor(style, '--line', '#dee8e4');
+    const ink = analyticsColor(style, '--ink', '#171717');
+    const muted = analyticsColor(style, '--muted', '#525252');
+    const line = analyticsColor(style, '--line', '#e5e5e5');
     const panel = analyticsColor(style, '--panel', '#ffffff');
 
     return {
@@ -78,15 +82,17 @@ function analyticsOptions(style) {
         maintainAspectRatio: false,
         animation: false,
         color: muted,
+        font: { family: style.fontFamily, size: 11 },
         plugins: {
             legend: {
                 position: 'bottom',
                 labels: {
                     color: muted,
-                    boxWidth: 10,
-                    boxHeight: 10,
+                    boxWidth: 8,
+                    boxHeight: 8,
                     usePointStyle: true,
-                    padding: 14,
+                    pointStyle: 'rect',
+                    padding: 10,
                 },
             },
             tooltip: {
@@ -103,7 +109,26 @@ function analyticsOptions(style) {
 
 function analyticsLineOptions(style, stacked = false) {
     const options = analyticsOptions(style);
-    const line = analyticsColor(style, '--line', '#dee8e4');
+    const line = analyticsColor(style, '--line', '#e5e5e5');
+
+    Object.assign(options.plugins.legend.labels, {
+        pointStyle: 'line',
+        pointStyleWidth: 20,
+        generateLabels(chart) {
+            return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(label => {
+                // Point-style legends otherwise read the point's style, which has no line dash.
+                const dataset = chart.data.datasets[label.datasetIndex];
+                const count = stacked ? dataset.data.reduce((sum, value) => sum + value, 0) : 0;
+                return {
+                    ...label,
+                    text: stacked ? `${label.text} · ${analyticsCount.format(count)}` : label.text,
+                    lineWidth: dataset.borderWidth,
+                    lineDash: dataset.borderDash,
+                    strokeStyle: dataset.borderColor,
+                };
+            });
+        },
+    });
 
     options.interaction = { mode: 'index', intersect: false };
     options.scales = {
@@ -144,14 +169,17 @@ function formatTrafficLabels(tsList, rangeIs24h, bucketSecs) {
     });
 }
 
-function analyticsDataset(label, data, color, fill = false) {
+function analyticsDataset(label, data, color, { fill = false, borderDash = [] } = {}) {
     return {
         label: label,
         data: data,
         borderColor: color,
-        backgroundColor: fill ? color + '30' : color,
+        backgroundColor: fill ? color + '24' : color,
         borderWidth: 2,
+        borderDash,
         fill: fill,
+        pointBackgroundColor: color,
+        pointBorderColor: color,
         pointRadius: 0,
         pointHoverRadius: 3,
         spanGaps: false,
@@ -160,49 +188,40 @@ function analyticsDataset(label, data, color, fill = false) {
 
 function renderUsageChartImpl(data, style) {
     const labels = formatTrafficLabels(data.ts, data.rangeIs24h, data.bucketSecs);
-    const color = analyticsColor(style, '--analytics-usage', '#7855b5');
+    const color = analyticsColor(style, '--analytics-usage', '#171717');
 
     replaceAnalyticsChart('usage-chart', {
         type: 'line',
-        data: { labels, datasets: [analyticsDataset('Usage consumed', data.usage, color, true)] },
+        data: { labels, datasets: [analyticsDataset('Usage consumed', data.usage, color, { fill: true })] },
         options: analyticsLineOptions(style),
     });
 }
 
 function renderAnalyticsChartsImpl(data, style) {
     const labels = formatTrafficLabels(data.trafficTs, data.rangeIs24h, data.bucketSecs);
-    const allowed = analyticsColor(style, '--analytics-allowed', '#137d65');
-    const denied = analyticsColor(style, '--analytics-denied', '#c33446');
-    const p50 = analyticsColor(style, '--analytics-p50', '#2369aa');
-    const p95 = analyticsColor(style, '--analytics-p95', '#a95c12');
-    const p99 = analyticsColor(style, '--analytics-p99', '#c33446');
-
-    const trafficOptions = analyticsLineOptions(style, true);
-    const number = new Intl.NumberFormat('en');
-    trafficOptions.plugins.legend.labels.generateLabels = function (chart) {
-        return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(function (label) {
-            const count = chart.data.datasets[label.datasetIndex].data.reduce((sum, value) => sum + value, 0);
-            return { ...label, text: label.text + ' · ' + number.format(count) };
-        });
-    };
+    const allowed = analyticsColor(style, '--analytics-allowed', '#171717');
+    const denied = analyticsColor(style, '--analytics-denied', '#737373');
+    const p50 = analyticsColor(style, '--analytics-p50', '#171717');
+    const p95 = analyticsColor(style, '--analytics-p95', '#525252');
+    const p99 = analyticsColor(style, '--analytics-p99', '#737373');
 
     replaceAnalyticsChart('traffic-chart', {
         type: 'line',
         data: {
             labels: labels,
             datasets: [
-                analyticsDataset('Allowed', data.trafficAllowed, allowed, true),
-                { ...analyticsDataset('Denied', data.trafficDenied, denied, true), fill: '-1' },
+                analyticsDataset('Allowed', data.trafficAllowed, allowed, { fill: true }),
+                analyticsDataset('Denied', data.trafficDenied, denied, { fill: '-1', borderDash: [6, 4] }),
             ],
         },
-        options: trafficOptions,
+        options: analyticsLineOptions(style, true),
     });
 
     // Show isolated latency samples while preserving gaps between them.
     const latencyDatasets = [
         analyticsDataset('p50', data.latencyP50, p50),
-        analyticsDataset('p95', data.latencyP95, p95),
-        analyticsDataset('p99', data.latencyP99, p99),
+        analyticsDataset('p95', data.latencyP95, p95, { borderDash: [6, 4] }),
+        analyticsDataset('p99', data.latencyP99, p99, { borderDash: [2, 3] }),
     ];
     latencyDatasets.forEach(dataset => {
         dataset.pointRadius = ({ dataIndex }) => {
@@ -210,9 +229,6 @@ function renderAnalyticsChartsImpl(data, style) {
             return isolated ? 2 : 0;
         };
     });
-    latencyDatasets[1].borderDash = [6, 4];
-    latencyDatasets[2].borderDash = [2, 3];
-
     replaceAnalyticsChart('latency-chart', {
         type: 'line',
         data: { labels, datasets: latencyDatasets },
@@ -228,9 +244,13 @@ function renderAnalyticsChartsImpl(data, style) {
     reasonOptions.plugins.legend.labels.generateLabels = function (chart) {
         const generate = Chart.overrides.doughnut.plugins.legend.labels.generateLabels;
         return generate(chart).map(function (label) {
-            return { ...label, text: label.text + ' · ' + number.format(data.denialCounts[label.index]) };
+            return { ...label, text: `${label.text} · ${analyticsCount.format(data.denialCounts[label.index])}` };
         });
     };
+    const reasonColors = data.denialLabels.map(reason => {
+        const index = denialPalette.indexOf(reason);
+        return analyticsColor(style, `--chart-color-${index === -1 ? 7 : index + 1}`, '#737373');
+    });
 
     replaceAnalyticsChart('denials-chart', {
         type: 'doughnut',
@@ -239,7 +259,7 @@ function renderAnalyticsChartsImpl(data, style) {
             datasets: [
                 {
                     data: data.denialCounts,
-                    backgroundColor: data.denialColors,
+                    backgroundColor: reasonColors,
                     borderColor: analyticsColor(style, '--panel', '#ffffff'),
                     borderWidth: 2,
                 },
@@ -249,7 +269,7 @@ function renderAnalyticsChartsImpl(data, style) {
     });
     const denials = document.getElementById('denials-chart');
     if (denials) {
-        const breakdown = reasonLabels.map((label, index) => label + ' ' + number.format(data.denialCounts[index]));
+        const breakdown = reasonLabels.map((label, index) => `${label} ${analyticsCount.format(data.denialCounts[index])}`);
         denials.setAttribute('aria-label', 'Denied requests by reason. ' + breakdown.join(', '));
     }
 }

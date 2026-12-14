@@ -49,7 +49,6 @@ function drawDashboardChart(canvas, state) {
         muted: color('--muted'),
         line: color('--line'),
         panel: color('--panel'),
-        accent: color('--accent'),
         fill: color('--chart-trend-fill'),
         palette: Array.from({ length: 8 }, (_, i) => color(`--chart-color-${i + 1}`)),
         usage: Array.from({ length: 4 }, (_, i) => color(`--chart-usage-${i + 1}`)),
@@ -119,13 +118,13 @@ function dashboardConfig(id, rows, colors) {
                 datasets: [{
                     label: 'Keys created',
                     data: points,
-                    borderColor: colors.accent,
+                    borderColor: colors.palette[0],
                     backgroundColor: colors.fill,
                     borderWidth: 2,
                     pointRadius: points.length > 10 ? 0 : 3,
                     pointHoverRadius: 5,
                     pointHitRadius: 12,
-                    pointBackgroundColor: colors.accent,
+                    pointBackgroundColor: colors.palette[0],
                     fill: true,
                 }]
             },
@@ -169,7 +168,14 @@ function dashboardConfig(id, rows, colors) {
                 plugins: {
                     legend: {
                         position: 'bottom',
-                        labels: { color: colors.muted, usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 14 },
+                        labels: {
+                            color: colors.muted,
+                            usePointStyle: true,
+                            pointStyle: 'rect',
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            padding: 10,
+                        },
                     },
                 },
             },

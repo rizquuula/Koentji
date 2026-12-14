@@ -36,21 +36,12 @@ pub fn render_analytics_charts(snapshot: &AnalyticsSnapshot, range_is_24h: bool)
     let latency_p95: Vec<Option<f64>> = snapshot.latency.iter().map(|b| b.p95_ms).collect();
     let latency_p99: Vec<Option<f64>> = snapshot.latency.iter().map(|b| b.p99_ms).collect();
 
-    // Denial doughnut: parallel label/count/color arrays. Colors are keyed
-    // by reason in Rust (one source of truth) so the JS slice order can't
-    // drift from the palette. Unknown reasons fall back to a neutral gray.
     let denial_labels: Vec<&str> = snapshot
         .denial_reasons
         .iter()
         .map(|d| d.reason.as_str())
         .collect();
     let denial_counts: Vec<u64> = snapshot.denial_reasons.iter().map(|d| d.count).collect();
-    let denial_colors: Vec<&str> = snapshot
-        .denial_reasons
-        .iter()
-        .map(|d| denial_reason_color(&d.reason))
-        .collect();
-
     let data = serde_json::json!({
         "trafficTs": traffic_ts,
         "rangeIs24h": range_is_24h,
@@ -62,25 +53,10 @@ pub fn render_analytics_charts(snapshot: &AnalyticsSnapshot, range_is_24h: bool)
         "latencyP99": latency_p99,
         "denialLabels": denial_labels,
         "denialCounts": denial_counts,
-        "denialColors": denial_colors,
     });
 
     if let Ok(json_str) = serde_json::to_string(&data) {
         render_analytics_charts_js(&json_str);
-    }
-}
-
-/// Stable color per `denial_reason` so the doughnut slice for a given reason
-/// is the same hue across windows. Unknown reasons get a neutral gray.
-fn denial_reason_color(reason: &str) -> &'static str {
-    match reason {
-        "RateLimitExceeded" => "#F59E0B",
-        "Expired" => "#8B5CF6",
-        "FreeTrialEnded" => "#EC4899",
-        "Revoked" => "#DC2626",
-        "UnknownKey" => "#6B7280",
-        "BackendError" => "#0EA5E9",
-        _ => "#9CA3AF",
     }
 }
 

@@ -78,7 +78,7 @@ pub fn PrivacyPage() -> impl IntoView {
                     <section class="pt-4 border-t">
                         <p class="text-gray-500 text-sm">
                             "Questions about this policy? Open an issue on "
-                            <a href="https://github.com/rizquuula/Koentji" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800">"GitHub"</a>
+                            <a href="https://github.com/rizquuula/Koentji" target="_blank" rel="noopener noreferrer" class="text-brand-600 hover:underline">"GitHub"</a>
                             "."
                         </p>
                     </section>

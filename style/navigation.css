@@ -8,6 +8,7 @@
   font-size: 22px; font-weight: 750; letter-spacing: -.055em;
 }
 .wordmark img { flex-shrink: 0; }
+[data-theme=dark] .wordmark img { filter: invert(1); }
 .app-frame, .docs-frame { --rail: 232px; --pad: clamp(20px, 2.5vw, 40px); }
 .navigation {
   position: fixed; inset: 0 auto 0 0; z-index: 35; width: var(--rail);
@@ -28,7 +29,7 @@
 }
 .nav-link svg { width: 19px; flex-shrink: 0; color: var(--muted); }
 .nav-link:hover { background: var(--soft); color: var(--ink); }
-.nav-link[aria-current] { color: var(--accent); background: var(--tint); font-weight: 650; }
+.nav-link[aria-current] { color: var(--on-primary); background: var(--primary); font-weight: 650; }
 .nav-link[aria-current] svg { color: inherit; }
 .outbound { margin-left: auto; }
 .outbound svg { width: 15px; }
@@ -55,8 +56,9 @@
 .docs-frame main > div { margin-inline: auto; }
 .docs-frame main .pl-10 { min-width: 0; }
 .docs-frame main .bg-gray-800 span.text-gray-400,
-.docs-frame main .bg-gray-800 span.text-gray-500 { color: #c5d3d1; }
+.docs-frame main .bg-gray-800 span.text-gray-500 { color: #d4d4d4; }
 .docs-frame main h1 { font-size: clamp(1.9rem, 4vw, 2.4rem); }
+.docs-frame main p a { text-decoration: underline; text-underline-offset: 3px; }
 .docs-frame main pre { tab-size: 2; font-size: .8125rem; }
 .mobile-only, .nav-backdrop { display: none; }
 @media (min-width: 901px) {
@@ -74,7 +76,7 @@
   .crumbs, .rail-switch { display: none; }
   .navigation { display: none; width: min(295px, 88vw); }
   .menu-open .navigation { display: flex; }
-  .menu-open .nav-backdrop { display: block; position: fixed; inset: 0; background: #061e1a80; z-index: 34; }
+  .menu-open .nav-backdrop { display: block; position: fixed; inset: 0; background: #00000080; z-index: 34; }
   .page { margin: 0; }
   .page main { padding-block: 22px 44px; }
   .docs-frame main .pl-10 { padding-left: 0; }

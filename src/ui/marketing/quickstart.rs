@@ -16,12 +16,12 @@ pub fn QuickstartPage() -> impl IntoView {
                 // Step 1
                 <section class="space-y-3">
                     <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center">"1"</span>
+                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"1"</span>
                         <h2 class="text-xl font-semibold text-gray-900">"Create an API Key"</h2>
                     </div>
                     <p class="text-gray-600 pl-10">
                         "Go to the "
-                        <a href="/keys" class="text-blue-600 hover:underline">"API Keys"</a>
+                        <a href="/keys" class="text-brand-600 font-medium">"API Keys"</a>
                         " page and click " <strong>"\"Create Key\""</strong>
                         ". Fill in the device ID, subscription tier, and optional expiry. You will receive a key prefixed with "
                         <code class="bg-gray-100 px-1 rounded text-sm">"klab_"</code>"."
@@ -31,7 +31,7 @@ pub fn QuickstartPage() -> impl IntoView {
                 // Step 2
                 <section class="space-y-3">
                     <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center">"2"</span>
+                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"2"</span>
                         <h2 class="text-xl font-semibold text-gray-900">"Validate the Key"</h2>
                     </div>
                     <p class="text-gray-600 pl-10">
@@ -47,7 +47,7 @@ pub fn QuickstartPage() -> impl IntoView {
                                 <span class="text-xs font-medium text-gray-400">"Request"</span>
                                 <span class="text-xs text-gray-500">"curl"</span>
                             </div>
-                            <pre class="bg-gray-900 text-green-400 text-sm p-4 overflow-x-auto"><code>
+                            <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
     "curl -X POST https://your-domain.com/v1/auth \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"auth_key\": \"klab_your_api_key_here\",\n    \"auth_device\": \"device_id_here\",\n    \"rate_limit_usage\": 1\n  }'"
                             </code></pre>
                         </div>
@@ -56,7 +56,7 @@ pub fn QuickstartPage() -> impl IntoView {
                         <div class="rounded-lg overflow-hidden border border-gray-200">
                             <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
                                 <span class="text-xs font-medium text-gray-400">"Response — valid key"</span>
-                                <span class="text-xs text-green-400">"200 OK"</span>
+                                <span class="text-xs text-gray-300">"200 OK"</span>
                             </div>
                             <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
     "{\n  \"status\": \"success\",\n  \"data\": {\n    \"key\": \"klab_your_api_key_here\",\n    \"device\": \"device_id_here\",\n    \"subscription\": \"pro\",\n    \"username\": \"john\",\n    \"email\": \"john@example.com\",\n    \"valid_until\": \"2026-12-31T00:00:00Z\",\n    \"rate_limit_remaining\": 842\n  }\n}"
@@ -105,7 +105,7 @@ pub fn QuickstartPage() -> impl IntoView {
                 // Step 3
                 <section class="space-y-3">
                     <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center">"3"</span>
+                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"3"</span>
                         <h2 class="text-xl font-semibold text-gray-900">"Handle Error Responses"</h2>
                     </div>
                     <p class="text-gray-600 pl-10">
@@ -121,7 +121,7 @@ pub fn QuickstartPage() -> impl IntoView {
                         <div class="rounded-lg overflow-hidden border border-gray-200">
                             <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
                                 <span class="text-xs font-medium text-gray-400">"Response — invalid or deleted key"</span>
-                                <span class="text-xs text-red-400">"401 Unauthorized"</span>
+                                <span class="text-xs text-white">"401 Unauthorized"</span>
                             </div>
                             <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
     "{\n  \"error\": {\n    \"en\": \"Key not found or has been deleted.\",\n    \"id\": \"Kunci tidak ditemukan atau sudah dihapus.\"\n  },\n  \"message\": \"Key not found or has been deleted.\"\n}"
@@ -131,7 +131,7 @@ pub fn QuickstartPage() -> impl IntoView {
                         <div class="rounded-lg overflow-hidden border border-gray-200">
                             <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
                                 <span class="text-xs font-medium text-gray-400">"Response — expired key"</span>
-                                <span class="text-xs text-red-400">"401 Unauthorized"</span>
+                                <span class="text-xs text-white">"401 Unauthorized"</span>
                             </div>
                             <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
     "{\n  \"error\": {\n    \"en\": \"This API key has expired.\",\n    \"id\": \"Kunci API ini sudah kedaluwarsa.\"\n  },\n  \"message\": \"This API key has expired.\"\n}"
@@ -141,7 +141,7 @@ pub fn QuickstartPage() -> impl IntoView {
                         <div class="rounded-lg overflow-hidden border border-gray-200">
                             <div class="bg-gray-800 px-4 py-2 flex items-center justify-between">
                                 <span class="text-xs font-medium text-gray-400">"Response — rate limit exceeded"</span>
-                                <span class="text-xs text-yellow-400">"429 Too Many Requests"</span>
+                                <span class="text-xs text-white">"429 Too Many Requests"</span>
                             </div>
                             <pre class="bg-gray-900 text-gray-300 text-sm p-4 overflow-x-auto"><code>
     "{\n  \"error\": {\n    \"en\": \"Rate limit exceeded. Please try again later or upgrade your subscription.\",\n    \"id\": \"Batas rate limit terlampaui. Silakan coba lagi nanti atau upgrade langganan Anda.\"\n  },\n  \"message\": \"Rate limit exceeded. Please try again later or upgrade your subscription.\"\n}"
@@ -153,7 +153,7 @@ pub fn QuickstartPage() -> impl IntoView {
                 // Step 4
                 <section class="space-y-3">
                     <div class="flex items-center space-x-3">
-                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center">"4"</span>
+                        <span class="flex-shrink-0 w-7 h-7 rounded-full bg-brand-600 text-ink-inverse text-sm font-bold flex items-center justify-center">"4"</span>
                         <h2 class="text-xl font-semibold text-gray-900">"Example Integration"</h2>
                     </div>
                     <p class="text-gray-600 pl-10">
@@ -189,9 +189,9 @@ pub fn QuickstartPage() -> impl IntoView {
                         "Each subscription tier has a configurable rate limit interval and request cap. "
                         "The interval resets automatically — once the interval period has passed since the last request, the counter starts fresh. "
                         "Limits and intervals are managed by your administrator in the "
-                        <a href="/subscriptions" class="text-blue-600 hover:underline">"Subscriptions"</a>
+                        <a href="/subscriptions" class="text-brand-600 font-medium">"Subscriptions"</a>
                         " and "
-                        <a href="/limits-interval" class="text-blue-600 hover:underline">"Rate Limits"</a>
+                        <a href="/limits-interval" class="text-brand-600 font-medium">"Rate Limits"</a>
                         " pages."
                     </p>
                     <p class="text-gray-600">

@@ -70,7 +70,7 @@ pub fn LoginPage() -> impl IntoView {
                             <Show when=move || error.get().is_some()>
                                 <div
                                     role="alert"
-                                    class="bg-red-50 border border-red-200 text-feedback-danger-ink px-4 py-3 rounded-control text-sm"
+                                    class="bg-surface-muted border border-surface-strong text-ink-heading px-4 py-3 rounded-control text-sm"
                                 >
                                     {move || error.get().unwrap_or_default()}
                                 </div>

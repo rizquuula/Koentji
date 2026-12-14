@@ -3,8 +3,8 @@ use crate::ui::design::{Badge, BadgeTone};
 use crate::ui::tz::{to_local, use_tz_offset};
 use leptos::prelude::*;
 
-/// Badge tone per event type: a green Success for issuance, red Danger for
-/// revocation, Brand for a device reassignment, amber Warning for a rate-limit
+/// Badge tone per event type: Success for issuance, Danger for
+/// revocation, Brand for a device reassignment, Warning for a rate-limit
 /// reset, Neutral for an expiration extension — and Neutral for anything the
 /// feed doesn't recognise.
 fn event_tone(event_type: &str) -> BadgeTone {

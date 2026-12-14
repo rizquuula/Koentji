@@ -28,9 +28,9 @@
 .keys-button svg, .keys-icon-button svg { width: 17px; height: 17px; flex-shrink: 0; }
 .keys-button-primary {
   padding-inline: 15px;
-  color: white;
+  color: var(--on-primary);
   background: var(--primary);
-  box-shadow: inset 0 1px #ffffff25, 0 1px 2px #0c271922;
+  box-shadow: inset 0 1px #ffffff25, 0 1px 2px #00000022;
 }
 .keys-button-primary:hover { background: var(--primary-hover); }
 .keys-button-secondary { color: var(--body); background: var(--panel); border-color: var(--line); }
@@ -159,12 +159,8 @@
 }
 .keys-badge-neutral { background: var(--soft); color: var(--body); }
 .keys-badge-active { background: var(--tint); color: var(--accent); }
-.keys-badge-expired {
-  background: color-mix(in srgb, #eca939 20%, var(--panel));
-  color: #8b5c0d;
-}
-:root[data-theme="dark"] .keys-badge-expired { color: #f9cd87; }
-.keys-badge-revoked { background: color-mix(in srgb, var(--danger) 11%, var(--panel)); color: var(--danger); }
+.keys-badge-expired { color: var(--body); box-shadow: inset 0 0 0 1px var(--strong); }
+.keys-badge-revoked { background: var(--primary); color: var(--on-primary); }
 .keys-status-cell .keys-badge { white-space: nowrap; text-transform: capitalize; }
 .keys-status-cell .keys-badge::before {
   content: "";
@@ -174,6 +170,8 @@
   border-radius: 100%;
   background: currentColor;
 }
+.keys-status-cell .keys-badge-expired::before { background: none; border: 1px solid currentColor; }
+.keys-status-cell .keys-badge-revoked::before { height: 2px; border-radius: 1px; }
 .keys-quota-track {
   width: 100%;
   height: 6px;
@@ -183,8 +181,7 @@
   border-radius: 999px;
 }
 .keys-quota-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
-.keys-quota-warning span { background: #bf841b; }
-.keys-quota-low span { background: var(--danger); }
+.keys-quota-warning span { background: var(--muted); }
 .keys-quota-amount { font-variant-numeric: tabular-nums; }
 
 .keys-empty-row td, .keys-list-message {

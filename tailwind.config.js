@@ -6,6 +6,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        gray: { 300: "#d4d4d4", 800: "#262626", 900: "#171717" },
         brand: {
           50: "var(--tint)", 100: "var(--tint)", 500: "var(--accent)",
           600: "var(--primary)", 700: "var(--primary-hover)", 800: "var(--accent)",
@@ -16,18 +17,11 @@ module.exports = {
         },
         ink: {
           disabled: "var(--muted)", muted: "var(--muted)", subdued: "var(--body)",
-          body: "var(--body)", heading: "var(--ink)", inverse: "#fff",
+          body: "var(--body)", heading: "var(--ink)", inverse: "var(--on-primary)",
         },
-        // Feedback colors — surface up in form validation, toasts,
-        // badges. Mapped to Tailwind's red/yellow/green at saturations
-        // matching the existing inline usage.
         feedback: {
-          danger:        "#dc2626", // red-600 — destructive buttons, errors
-          "danger-ink":  "#991b1b", // red-800 — error text on light bg
-          warning:       "#d97706", // amber-600 — warnings
-          "warning-ink": "#92400e", // amber-800
-          success:       "#16a34a", // green-600 — success toasts
-          "success-ink": "#166534", // green-800
+          danger: "var(--danger)",
+          "danger-ink": "var(--primary-hover)",
         },
       },
       borderRadius: {

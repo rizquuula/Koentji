@@ -16,15 +16,14 @@ fn badge_class(tone: BadgeTone) -> &'static str {
         BadgeTone::Neutral => {
             "px-2 py-1 rounded-full text-xs font-medium bg-surface-muted text-ink-subdued"
         }
-        BadgeTone::Brand => "px-2 py-1 rounded-full text-xs font-medium bg-brand-50 text-brand-800",
-        BadgeTone::Success => {
-            "px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-feedback-success-ink"
+        BadgeTone::Brand | BadgeTone::Success => {
+            "px-2 py-1 rounded-full text-xs font-medium bg-brand-50 text-brand-800"
         }
         BadgeTone::Warning => {
-            "px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-feedback-warning-ink"
+            "px-2 py-1 rounded-full text-xs font-medium ring-1 ring-inset ring-surface-strong text-ink-body"
         }
         BadgeTone::Danger => {
-            "px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-feedback-danger-ink"
+            "px-2 py-1 rounded-full text-xs font-medium bg-brand-600 text-ink-inverse"
         }
     }
 }

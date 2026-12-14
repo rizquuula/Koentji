@@ -1,46 +1,16 @@
 .dashboard {
-  --chart-color-1: #08765b;
-  --chart-color-2: #42a98c;
-  --chart-color-3: #7299c8;
-  --chart-color-4: #deaa59;
-  --chart-color-5: #b58ac6;
-  --chart-color-6: #d47e80;
-  --chart-color-7: #83a963;
-  --chart-color-8: #77bdc0;
-  --chart-trend-fill: #08765b14;
-  --chart-usage-1: #56a891;
-  --chart-usage-2: #71b59e;
-  --chart-usage-3: #cf9d54;
-  --chart-usage-4: #cf737a;
-  --cool-ink: #365c91;
-  --cool-tint: #eaf0fa;
-  --alert-ink: #8b5814;
-  --alert-tint: #fff0d5;
-  --danger-tint: #fbe9ec;
+  --chart-trend-fill: #0000000c;
+  --chart-usage-1: var(--chart-color-3);
+  --chart-usage-2: var(--chart-color-2);
+  --chart-usage-3: var(--chart-color-4);
+  --chart-usage-4: var(--chart-color-1);
   container-type: inline-size;
   display: grid;
   gap: 22px;
   min-width: 0;
 }
 [data-theme="dark"] .dashboard {
-  --chart-color-1: #66d0af;
-  --chart-color-2: #348e77;
-  --chart-color-3: #87a8d4;
-  --chart-color-4: #d9ad66;
-  --chart-color-5: #c195d0;
-  --chart-color-6: #df838a;
-  --chart-color-7: #8bb56d;
-  --chart-color-8: #80bec2;
-  --chart-trend-fill: #6ddbb426;
-  --chart-usage-1: #4ba78e;
-  --chart-usage-2: #80bcaa;
-  --chart-usage-3: #dcaa61;
-  --chart-usage-4: #dc7e87;
-  --cool-ink: #a8c4f2;
-  --cool-tint: #26364f;
-  --alert-ink: #ffd689;
-  --alert-tint: #42341e;
-  --danger-tint: #49252b;
+  --chart-trend-fill: #ffffff14;
 }
 
 .dashboard-heading {
@@ -208,16 +178,8 @@ a.dashboard-metric:hover {
   background: var(--tint);
 }
 .dashboard-icon[data-tone="total"] {
-  color: var(--cool-ink);
-  background: var(--cool-tint);
-}
-.dashboard-icon[data-tone="expired"] {
-  color: var(--alert-ink);
-  background: var(--alert-tint);
-}
-.dashboard-icon[data-tone="revoked"] {
-  color: var(--danger);
-  background: var(--danger-tint);
+  color: var(--on-primary);
+  background: var(--primary);
 }
 .dashboard-icon svg {
   width: 18px;

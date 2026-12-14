@@ -23,10 +23,10 @@ fn format_quota(amount: i64) -> String {
     }
 }
 
-/// Status badge per tier: an active tier is a green Success "Active". An
+/// Status badge per tier: an active tier is Success "Active". An
 /// inactive tier with no live keys is a Neutral "Retired" — expected. An
 /// inactive tier that *still* carries live keys is the anomaly this widget
-/// exists to surface: a red Danger "Retired · keys live". Pure, so the mapping
+/// exists to surface: Danger "Retired · keys live". Pure, so the mapping
 /// is pinned by unit tests.
 fn status_badge(is_active: bool, active_keys: i64) -> (BadgeTone, &'static str) {
     if is_active {

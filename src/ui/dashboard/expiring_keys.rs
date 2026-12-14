@@ -28,7 +28,7 @@ fn owner_label(row: &ExpiringKey) -> String {
     row.device_id.clone()
 }
 
-/// Days-left badge tone: red inside the one-week danger zone, amber beyond.
+/// Use the strongest badge for keys expiring within a week.
 fn days_left_tone(days_left: i64) -> BadgeTone {
     if days_left <= 7 {
         return BadgeTone::Danger;

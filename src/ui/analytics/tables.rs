@@ -48,16 +48,14 @@ pub fn percent_remaining(remaining: f64, limit: Option<f64>) -> Option<f64> {
     }
 }
 
-/// Tailwind bar color by percent *remaining*: green when there's headroom,
-/// red when nearly exhausted. (Inverse of `keys/key_row.rs`, which colors by
-/// percent *used* — here low remaining is the alarming end.)
+/// Use a striped fill to distinguish nearly exhausted quotas at a glance.
 fn quota_bar_class(pct_remaining: f64) -> &'static str {
     if pct_remaining > 50.0 {
-        "bg-green-500"
+        "bg-brand-600"
     } else if pct_remaining >= 20.0 {
-        "bg-amber-500"
+        "bg-ink-muted"
     } else {
-        "bg-red-500"
+        "quota-low"
     }
 }
 

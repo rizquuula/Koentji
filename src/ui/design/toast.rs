@@ -19,19 +19,19 @@ pub enum ToastType {
 impl ToastType {
     pub fn classes(&self) -> &str {
         match self {
-            ToastType::Success => "bg-green-50 border-green-400 text-green-800",
-            ToastType::Error => "bg-red-50 border-red-400 text-red-800",
-            ToastType::Info => "bg-blue-50 border-blue-400 text-blue-800",
-            ToastType::Warning => "bg-yellow-50 border-yellow-400 text-yellow-800",
+            ToastType::Error => "bg-brand-600 border-brand-600 text-ink-inverse",
+            ToastType::Warning => "bg-surface-muted border-brand-500 text-ink-heading",
+            ToastType::Success | ToastType::Info => {
+                "bg-surface-base border-brand-500 text-ink-heading"
+            }
         }
     }
 
     pub fn icon_class(&self) -> &str {
         match self {
-            ToastType::Success => "text-green-400",
-            ToastType::Error => "text-red-400",
-            ToastType::Info => "text-blue-400",
-            ToastType::Warning => "text-yellow-400",
+            ToastType::Error => "text-ink-inverse",
+            ToastType::Info => "text-ink-muted",
+            ToastType::Success | ToastType::Warning => "text-ink-heading",
         }
     }
 }
@@ -128,7 +128,7 @@ pub fn ToastContainer() -> impl IntoView {
                     role={if toast.toast_type == ToastType::Error { "alert" } else { "status" }}
                 >
                     <svg
-                        class=format!("w-5 h-5 mr-3 {}", toast.toast_type.icon_class())
+                        class=format!("w-5 h-5 mr-3 shrink-0 {}", toast.toast_type.icon_class())
                         fill="currentColor"
                         viewBox="0 0 20 20"
                         aria-hidden="true"
