@@ -17,7 +17,7 @@ pub fn QuickstartPage() -> impl IntoView {
     let versions = [
         ("v1", "Key + device", "JSON · Uses quota"),
         ("v2", "Alias of v1", "JSON · Same quota"),
-        ("v3", "Trial only", "Lease · No quota charge"),
+        ("v3", "Opt-in pilot", "Lease · No quota charge"),
     ];
     view! {
         <Layout active_tab="quickstart" require_auth=false>
@@ -199,14 +199,22 @@ const RENEWAL: &str = r#"{
 fn LeaseGuide() -> impl IntoView {
     view! {
         <section>
-            <h2>"Enroll an installation with v3"</h2>
-            <p class="guide-notice"><strong>"Disabled in production."</strong>
-                " Well-formed v3 requests return 503 while issuance is disabled. The steps below apply to an enabled trial."</p>
-            <p>"Start with an existing license, a trusted root key, and separate P-256 signing and encryption key pairs for the installation. Validation and recovery consume no business quota."</p>
+            <h2>"Connect an add-on to v3"</h2>
+            <p class="guide-notice"><strong>"Live production pilot."</strong>
+                " The pilot runs at "<a href="https://koentji.lorongdimensi.com/">"koentji.lorongdimensi.com"</a>
+                ". For self-hosted deployments, confirm that the operator has enabled v3."</p>
+            <p>"The customer enters a license key on first use. After enrollment, the add-on renews access with its installation keys. Validation and recovery consume no business quota."</p>
+            <p>"The server currently accepts only "<code>"retailplay-addon"</code>". Each license row supports one active installation. Confirm the product and license mapping before integrating another add-on."</p>
+            <p>"Ship the trusted root public key and minimum manifest epoch with your add-on. For the production pilot, use the "
+                <a href="https://github.com/rizquuula/Koentji/blob/main/docs/auth-v3-production-trust.json">"public trust bundle in the Koentji repository"</a>
+                ". Generate separate P-256 signing and encryption key pairs once per installation. Use protected persistent storage for both private keys."</p>
+            <p><a href="/quickstart?version=v3&view=dto">"Browse request and response fields or copy the TypeScript interfaces"</a></p>
+            <h3>"From first sign-in to renewal"</h3>
             <ol class="guide-flow">
                 <li>
                     <h3><code>"GET /v3/keys"</code></h3>
-                    <p>"Verify the key manifest against the trusted root. Use the verified keys to check challenges and encrypt requests."</p>
+                    <p>"Verify the manifest signature against the pinned root, then check its product, validity and epoch. Reject an epoch lower than the highest one already accepted. Cache the verified manifest and persist the highest epoch."</p>
+                    <p>"Refresh before "<code>"exp"</code>" and when a new server key ID appears. The deployment profile uses a 23-hour manifest lifetime from issuance. Downloading it again does not restart the clock."</p>
                 </li>
                 <li>
                     <h3><code>"POST /v3/challenge"</code></h3>
@@ -221,7 +229,7 @@ fn LeaseGuide() -> impl IntoView {
                     <p>"Include "<code>"license_key"</code>", "<code>"signing_jwk"</code>", and "<code>"encryption_jwk"</code>
                         " with the challenge and request identifiers. Add "<code>"legacy_device"</code>" if the credential matches multiple devices. Use only public keys in the payload."</p>
                     <p>"Sign the payload as a compact JWS and encrypt it as a compact JWE. Send the envelope as "<code>"application/jose"</code>"."</p>
-                    <p>"Decrypt and verify the enrollment response and match it to the request. Save the installation ID and first lease."</p>
+                    <p>"Decrypt and verify the enrollment response and match it to the request. Save the installation ID and enforce the first lease. Keep credentials, private keys and tokens out of logs."</p>
                 </li>
                 <li>
                     <h3><code>"POST /v3/auth"</code></h3>
@@ -237,6 +245,10 @@ fn LeaseGuide() -> impl IntoView {
         <section>
             <h2>"Handle interruptions"</h2>
             <dl>
+                <dt>"Restart"</dt>
+                <dd>"Reuse the saved installation ID and key pairs. Refresh the manifest if needed and obtain a fresh verified lease before enabling licensed features."</dd>
+                <dt>"Expired manifest"</dt>
+                <dd>"Fetch and verify a replacement before sending credentials. If none is valid, pause authentication and retry later. The customer’s API key has its own expiry."</dd>
                 <dt>"Retry"</dt>
                 <dd>"Retry the exact signed request bytes within ten minutes to replay the stored result. Its original expiry still applies."</dd>
                 <dt>"Recover"</dt>
@@ -246,6 +258,8 @@ fn LeaseGuide() -> impl IntoView {
                 <dd>"Only a verified, signed and encrypted denial establishes a license decision. Generic JSON errors can also return 401."</dd>
                 <dt>"429 Too Many Requests"</dt>
                 <dd>"The service is throttling requests. The license quota is unaffected."</dd>
+                <dt>"503 Unavailable"</dt>
+                <dd>"Retry with increasing delays and jitter. Never extend a lease locally. Ask the customer to try again when the service is available."</dd>
             </dl>
             <p>"Eligible licenses keep v1 and v2 access after enrollment. Choose the protocol explicitly. Never fall back automatically after a v3 failure."</p>
         </section>

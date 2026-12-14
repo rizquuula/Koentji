@@ -22,7 +22,7 @@ use koentji::interface::http::health::{healthz, readyz, version};
 
 - **v1** authenticates an API key and device ID in one JSON request and consumes business quota. The JSON response includes the remaining quota.
 - **v2** is a compatibility alias for v1 with the same request, response, validation, and quota behavior.
-- **v3** is an opt-in trial for installation authentication. It uses signed challenges and signed, encrypted enrollment and authorization responses. V3 requests do not consume business quota. Production has v3 disabled and returns HTTP 503 for valid v3 requests. Eligible licenses can still use v1 and v2 after v3 enrollment.
+- **v3** is live as an opt-in production pilot for `retailplay-addon`. It uses signed challenges and signed, encrypted enrollment and authorization responses. V3 requests do not consume business quota. Eligible licenses can still use v1 and v2 after v3 enrollment. On self-hosted instances, v3 requires a configured provider and enabled issuance.
 
 V3 JOSE responses include `Cache-Control: no-store`. Send v3 requests without a `Content-Encoding` header.
 
@@ -40,7 +40,7 @@ See the [Quickstart](/quickstart) or copy the complete DTOs for [v1](/quickstart
     modifiers(&AuthModels),
     tags(
         (name = "Authentication", description = "API key and device ID authentication for v1 and v2"),
-        (name = "Auth v3 trial", description = "Challenge, enrollment, recovery, and lease renewal for v3 installations"),
+        (name = "Auth v3 trial", description = "Challenge, enrollment, recovery, and lease renewal for the opt-in v3 pilot"),
     )
 )]
 struct ApiDoc;

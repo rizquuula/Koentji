@@ -142,7 +142,7 @@ pub(super) fn DtoReference(version: &'static str) -> impl IntoView {
                 <CopyButton text=ts.clone() label="Copy all TypeScript DTOs" visible_label="Copy TypeScript"/>
             </div>
             <p>{if v3 {
-                "Trial only. Production returns 503 while disabled. These are decoded fields. Sign and encrypt activation, recovery, and renewal requests before sending them."
+                "V3 is an opt-in production pilot. These fields describe decoded payloads. Sign and encrypt activation, recovery, and renewal requests before sending them."
             } else {
                 "V1 and v2 share these DTOs. Required fields are always present, even when their type allows null."
             }}</p>

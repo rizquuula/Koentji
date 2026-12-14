@@ -1,8 +1,8 @@
 # Koentji
 
-API key management dashboard and authentication service. Issues, manages, and revokes API keys with subscription tiers and configurable rate limits. External applications authenticate their users through the compatible legacy endpoints `POST /v1/auth` and `POST /v2/auth`, with an opt-in v3 server protocol for isolated trials.
+API key management dashboard and authentication service. Issues, manages, and revokes API keys with subscription tiers and configurable rate limits. External applications authenticate their users through the compatible legacy endpoints `POST /v1/auth` and `POST /v2/auth`. The opt-in v3 pilot supports installation authentication for `retailplay-addon`.
 
-One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the public authentication APIs from the same Actix-Web process.
+The main Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and legacy authentication APIs. Production runs v3 on a dedicated Rust backend.
 
 ## Stack
 
@@ -66,7 +66,7 @@ V3 types describe decoded claims and JOSE headers. Use a JSON body for the chall
 | [v2](http://localhost:3000/quickstart?version=v2) | Compatibility alias of v1 | Same JSON as v1 | Shares the v1 balance |
 | [v3](http://localhost:3000/quickstart?version=v3) | Enrolled installation and signed challenge | Signed, encrypted lease valid for at most five minutes | No charge for validation |
 
-V1 and v2 are supported in production. V3 is an opt-in trial. With the provider and issuance disabled in production, well-formed requests to all four v3 routes return **503**.
+V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://koentji.lorongdimensi.com>. Self-hosted instances need a configured provider and enabled issuance for v3.
 
 ### `POST /v1/auth` and `POST /v2/auth`
 
@@ -88,11 +88,13 @@ V1 and v2 are supported in production. V3 is an opt-in trial. With the provider 
 
 `/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Eligible licenses retain both legacy paths after v3 enrollment, with their existing device binding, expiry, revocation and quota checks.
 
-### Auth v3 server trial
+### Auth v3 production pilot
+
+Start with the [add-on integration guide](docs/addon-v3-integration.md) for first sign-in, automatic refresh, restart recovery and pilot checks. The current server recognizes only `retailplay-addon`. Each license row supports one active v3 installation. Distribute the [production public trust bundle](docs/auth-v3-production-trust.json) through your trusted release channel.
 
 Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling. Clients must never automatically fall back to v1 or v2 on failure.
 
-See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 is opt-in, uses shared PostgreSQL challenge/retry/enrollment state, and issues signed and encrypted responses. V3 validation heartbeats do not consume business quota. Addon migration and production rollout are separate steps after server verification. See [validation results and release limits](docs/auth-v3-validation.md).
+See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 uses shared PostgreSQL challenge, retry, and enrollment state and issues signed and encrypted responses. V3 validation heartbeats do not consume business quota. Add-on migration is a separate step. See [validation results and release limits](docs/auth-v3-validation.md).
 
 New analytics events contain numeric identities and generated labels rather than raw credentials. Legacy success responses and existing database/history rows retain their compatibility requirements.
 
