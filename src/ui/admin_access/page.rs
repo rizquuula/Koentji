@@ -1,4 +1,4 @@
-use crate::auth::{get_current_user, login};
+use crate::services::{get_current_user, login};
 use crate::ui::design::{Button, ButtonType, Input, Stack};
 use crate::ui::shell::layout::{Brand, ThemeSwitch};
 use leptos::prelude::*;
@@ -17,8 +17,9 @@ pub fn LoginPage() -> impl IntoView {
         }
     });
 
-    let username = RwSignal::new(String::new());
-    let password = RwSignal::new(String::new());
+    let initial = if crate::services::MOCK { "demo" } else { "" };
+    let username = RwSignal::new(initial.to_owned());
+    let password = RwSignal::new(initial.to_owned());
     let error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
 
@@ -59,7 +60,11 @@ pub fn LoginPage() -> impl IntoView {
             <main>
                 <div class="signin-panel">
                     <h1>"Sign in to Koentji"</h1>
-                    <p>"Enter your administrator credentials."</p>
+                    <p>{if crate::services::MOCK {
+                        "Local preview. Use the sample account below."
+                    } else {
+                        "Enter your administrator credentials."
+                    }}</p>
                     <form method="post" on:submit=handle_submit>
                         <Stack gap=crate::ui::design::StackGap::Loose>
                             <Show when=move || error.get().is_some()>
@@ -73,7 +78,7 @@ pub fn LoginPage() -> impl IntoView {
 
                             <div>
                                 <label for="login-username" class="block text-sm font-medium text-ink-body mb-1">"Username"</label>
-                                <Input id="login-username" value=username autocomplete="username" required=true placeholder="Enter your username" />
+                                <Input id="login-username" value=username readonly=Signal::derive(|| crate::services::MOCK) autocomplete="username" required=true placeholder="Enter your username" />
                             </div>
 
                             <div>
@@ -81,6 +86,7 @@ pub fn LoginPage() -> impl IntoView {
                                 <Input
                                     id="login-password"
                                     value=password
+                                    readonly=Signal::derive(|| crate::services::MOCK)
                                     input_type="password"
                                     autocomplete="current-password"
                                     required=true

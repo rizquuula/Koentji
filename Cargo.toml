@@ -85,6 +85,7 @@ tokio-openssl = "0.6"
 
 [features]
 csr = ["leptos/csr"]
+mock = ["csr", "web-sys/Storage"]
 hydrate = ["leptos/hydrate"]
 ssr = [
     "dep:actix-web",

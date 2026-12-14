@@ -1,8 +1,7 @@
 use leptos::prelude::*;
 
 use crate::models::*;
-use crate::server::rate_limit_service::list_all_rate_limit_intervals;
-use crate::server::subscription_service::*;
+use crate::services::*;
 use crate::ui::design::modal::{ConfirmModal, Modal};
 use crate::ui::design::toast::use_toast;
 use crate::ui::design::{

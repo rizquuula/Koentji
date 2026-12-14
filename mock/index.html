@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Koentji · Local preview</title>
+  <link rel="icon" href="/assets/koentji.svg">
+  <script src="/assets/js/appearance.js"></script>
+  <link rel="stylesheet" href="/app.css">
+  <style>
+    .preview-reset {
+      display: flex; align-items: center; gap: 4px; margin-left: auto;
+      background: var(--tint); color: var(--accent); padding: 8px 10px;
+      font-size: 13px; font-weight: 600; border-radius: 8px;
+    }
+    .preview-reset svg { width: 14px; height: 14px; margin-left: 3px; }
+    .preview-reset:hover { box-shadow: inset 0 0 0 1px currentColor; }
+    .toolbar .theme-switch { margin-left: 0; }
+    @media (max-width: 440px) {
+      .preview-reset span { display: none; }
+      .preview-reset { min-height: 40px; }
+    }
+  </style>
+  <script src="/chart.umd.js"></script>
+  <script src="/assets/js/charts.js"></script>
+  <script src="/assets/js/analytics_charts.js"></script>
+  <script type="module" src="/start.js"></script>
+</head>
+<body>
+  <p id="loading" role="status" style="padding: 2rem">Loading the local Koentji preview…</p>
+</body>
+</html>

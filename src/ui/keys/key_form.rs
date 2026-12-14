@@ -1,6 +1,6 @@
 use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::{AuthenticationKey, CreateKeyRequest, UpdateKeyRequest};
-use crate::server::subscription_service::list_subscription_types;
+use crate::services::list_subscription_types;
 use crate::ui::design::{Button, ButtonType, ButtonVariant, Input, Toggle};
 use leptos::prelude::*;
 
@@ -115,7 +115,7 @@ pub fn KeyForm(
                     rate_limit_daily: rate_limit.parse().ok(),
                     expired_at,
                 };
-                crate::server::key_service::update_key(id, req).await
+                crate::services::update_key(id, req).await
             } else {
                 let req = CreateKeyRequest {
                     device_id,
@@ -126,7 +126,7 @@ pub fn KeyForm(
                     rate_limit_daily: rate_limit.parse().ok(),
                     expired_at,
                 };
-                crate::server::key_service::create_key(req).await
+                crate::services::create_key(req).await
             };
 
             let _ = submitting.try_set(false);

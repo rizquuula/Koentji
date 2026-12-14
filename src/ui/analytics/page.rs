@@ -1,7 +1,8 @@
 use crate::server::analytics_service::{
-    effective_granularity, get_analytics_snapshot, get_rate_limit_usage, AnalyticsRange,
-    AnalyticsSnapshot, RateLimitUsageSnapshot, TimeGranularity,
+    effective_granularity, AnalyticsRange, AnalyticsSnapshot, RateLimitUsageSnapshot,
+    TimeGranularity,
 };
+use crate::services::{get_analytics_snapshot, get_rate_limit_usage};
 use crate::ui::analytics::panels::{
     render_analytics_charts, render_usage_chart, DenialReasonsPanel, LatencyPanel, TrafficPanel,
     UsageChart,

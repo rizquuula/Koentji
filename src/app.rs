@@ -20,12 +20,11 @@ pub fn App() -> impl IntoView {
     provide_toast_context();
     provide_tz_offset();
 
-    view! {
-        // The hashed stylesheet <link> is emitted from the server shell
-        // (src/main.rs) via <HashedStylesheet>, which needs LeptosOptions and
-        // so can't live here. A hard-coded /pkg/koentji.css href would 404
-        // once hash-files renames the file to koentji.<hash>.css.
-        <Title text="Koentji"/>
+    // The standalone preview preloads the chart library and bridges locally.
+    #[cfg(all(feature = "mock", not(any(feature = "ssr", feature = "hydrate"))))]
+    let scripts = ();
+    #[cfg(any(not(feature = "mock"), feature = "ssr", feature = "hydrate"))]
+    let scripts = view! {
         // Subresource Integrity: pin the exact chart.js bytes so a CDN
         // compromise or MITM can't inject arbitrary JS into the admin
         // origin. `crossorigin` is required for the browser to enforce
@@ -37,6 +36,15 @@ pub fn App() -> impl IntoView {
         />
         <Script src=env!("DASHBOARD_JS")/>
         <Script src=env!("ANALYTICS_JS")/>
+    };
+
+    view! {
+        // The hashed stylesheet <link> is emitted from the server shell
+        // (src/main.rs) via <HashedStylesheet>, which needs LeptosOptions and
+        // so can't live here. A hard-coded /pkg/koentji.css href would 404
+        // once hash-files renames the file to koentji.<hash>.css.
+        <Title text="Koentji"/>
+        {scripts}
 
         <Router>
             <Routes fallback=|| view! { <NotFound/> }>

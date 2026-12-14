@@ -135,7 +135,7 @@ pub async fn get_dashboard_stats(
 /// malformed custom dates must degrade to `(None, None)` so nothing
 /// user-controlled reaches a query — queries bind the bounds as
 /// `Option<DateTime<Utc>>`, never as interpolated strings.
-#[cfg(feature = "ssr")]
+#[cfg(any(feature = "ssr", feature = "mock"))]
 pub fn resolve_date_range(
     range: &str,
     start_date: &str,

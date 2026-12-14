@@ -1,6 +1,8 @@
 .PHONY: help dev run build version fmt fmt-check clippy test test-rust test-e2e test-e2e-install check clean migrate db-create db-reset docker-up docker-up-local docker-down docker-up-db docker-logs docker-pull docker-update-app tailwind refactor-status refactor-next hash-admin-password
 
+ifeq ($(filter mock mock-build mock-serve,$(MAKECMDGOALS)),)
 -include .env
+endif
 export
 
 .DEFAULT_GOAL := help
@@ -21,6 +23,30 @@ help: ## Show this help message
 	' $(firstword $(MAKEFILE_LIST))
 
 ## Development
+.PHONY: mock mock-build mock-serve
+mock: tmp/mock/.built ## Start a local mock workspace without backend services
+mock-serve: ## Serve the existing mock bundle using only Node
+mock mock-serve:
+	@node tmp/mock/serve.mjs
+
+tmp/mock-deps/.installed: package.json package-lock.json
+	@mkdir -p tmp/mock-deps
+	cp package.json package-lock.json tmp/mock-deps/
+	@npm ci --prefix tmp/mock-deps --ignore-scripts --no-audit --no-fund
+	@touch $@
+
+mock-build: ## Rebuild the standalone browser preview
+mock-build tmp/mock/.built: tmp/mock-deps/.installed Makefile Cargo.toml Cargo.lock build.rs tailwind.config.js $(shell find src style public mock -type f ! -name output.css)
+	@mkdir -p tmp/mock
+	docker run --rm -v "$(CURDIR):/app:ro" -w /app \
+		-v koentji-mock-rustup:/usr/local/rustup -v koentji-mock-cargo:/usr/local/cargo \
+		-v koentji-mock-target:/app/target -v "$(CURDIR)/tmp/mock:/out" \
+		rust:1.91-bookworm sh mock/build-wasm.sh
+	tmp/mock-deps/node_modules/.bin/tailwindcss -i style/input.css -o tmp/mock/app.css --minify
+	cp -R public/. tmp/mock/assets/
+	cp mock/index.html mock/start.js mock/serve.mjs tmp/mock-deps/node_modules/chart.js/dist/chart.umd.js tmp/mock/
+	@touch tmp/mock/.built
+
 dev: ## Run dev server with cargo leptos watch
 	cargo leptos watch
 

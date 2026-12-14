@@ -1,4 +1,4 @@
-use crate::auth::{get_current_user, logout};
+use crate::services::{get_current_user, logout};
 use crate::ui::design::toast::{use_toast, ToastContainer};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -97,6 +97,10 @@ pub fn Layout(
     #[prop(default = true)] require_auth: bool,
     children: Children,
 ) -> impl IntoView {
+    #[cfg(all(feature = "mock", not(any(feature = "ssr", feature = "hydrate"))))]
+    let preview = crate::services::preview_controls();
+    #[cfg(any(not(feature = "mock"), feature = "ssr", feature = "hydrate"))]
+    let preview = ();
     let user = Resource::new(|| (), |_| get_current_user());
     let logged_in = move || matches!(user.get(), Some(Ok(Some(_))));
     let toast = use_toast();
@@ -187,6 +191,7 @@ pub fn Layout(
                         <Icon path="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM9 4v16"/>
                     </button>
                     <div class="crumbs"><span>{if require_auth { "Workspace" } else { "Resources" }}</span><Icon path="m9 6 6 6-6 6"/>{section}</div>
+                    {preview}
                     <ThemeSwitch/>
                 </header>
                 <main id="content" tabindex="-1">{children()}</main>

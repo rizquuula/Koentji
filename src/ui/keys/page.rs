@@ -1,7 +1,7 @@
 use super::clipboard::CopyButton;
 use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::AuthenticationKey;
-use crate::server::key_service::{
+use crate::services::{
     list_key_subscriptions, list_keys, reset_rate_limit, revoke_key, unrevoke_key,
 };
 use crate::ui::design::modal::{ConfirmModal, Modal};

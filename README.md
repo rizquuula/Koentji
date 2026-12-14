@@ -14,6 +14,26 @@ One Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and the
 
 ## Quick start
 
+### Try the UI with sample data
+
+Run `make mock` and open [the local dashboard](http://127.0.0.1:17431/dashboard).
+The preview opens directly with 36 fictional keys. You can also visit [the landing page](http://127.0.0.1:17431/)
+or [the sign-in screen](http://127.0.0.1:17431/login) with its prefilled sample account.
+
+- Try key creation, editing, revocation, quota resets, subscription tiers and rate limits.
+  Changes survive reloads in the current tab. Choose **Mock · Reset** in the toolbar
+  to restore the sample workspace. Use fictional data only.
+- The real Leptos screens run in the browser. Analytics uses simulated traffic.
+  API Docs opens Quickstart because the preview has no live API or Swagger server.
+- The first build needs Node.js, npm, Docker and internet access for build tools.
+  It skips `.env`, PostgreSQL, ClickHouse and the application server. No real credentials are needed.
+- After the build, `make mock-serve` or `node tmp/mock/serve.mjs` serves the cached files
+  offline using Node alone. To use another port, run `MOCK_PORT=17432 make mock-serve`.
+  Press Ctrl+C to stop. Use `make mock` after source changes or `make mock-build` to force a rebuild.
+
+The `mock` Cargo feature selects browser-local data only in a standalone client build.
+Server and hydration builds always use the regular services.
+
 ### With Docker (recommended)
 
 ```bash

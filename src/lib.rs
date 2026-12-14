@@ -30,3 +30,23 @@ pub fn hydrate() {
 
 #[cfg(feature = "ssr")]
 pub mod auth_v3;
+
+// Select the UI's data source at compile time. Server and hydration builds
+// always use the real services, including when checking all Cargo features.
+#[cfg(all(feature = "mock", not(any(feature = "ssr", feature = "hydrate"))))]
+#[path = "mock/mod.rs"]
+mod services;
+
+#[cfg(any(not(feature = "mock"), feature = "ssr", feature = "hydrate"))]
+mod services {
+    pub use crate::auth::{get_current_user, login, logout};
+    pub use crate::server::{
+        analytics_service::{get_analytics_snapshot, get_rate_limit_usage},
+        insights_service::get_dashboard_insights,
+        key_service::*,
+        rate_limit_service::*,
+        stats_service::get_dashboard_stats,
+        subscription_service::*,
+    };
+    pub const MOCK: bool = false;
+}

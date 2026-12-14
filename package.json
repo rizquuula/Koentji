@@ -1,5 +1,6 @@
 {
   "devDependencies": {
+    "chart.js": "4.4.1",
     "tailwindcss": "^3.4.19"
   }
 }
