@@ -24,9 +24,13 @@ test.describe('analytics page', () => {
     await expect(page.getByRole('button', { name: '7 Days' })).toBeVisible();
     await expect(page.getByRole('button', { name: '30 Days' })).toHaveAttribute('aria-pressed', 'true');
 
-    // The usage filter's <label for> must resolve to the <select>, or the
-    // dropdown has no accessible name at all.
-    await expect(page.getByLabel('Filter by user')).toBeVisible();
+    const picker = page.getByRole('combobox', { name: 'Filter by user or API key' });
+    await expect(picker).toBeVisible();
+    await picker.click();
+    await expect(picker).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('option', { name: 'All users' })).toBeVisible();
+    await picker.press('Escape');
+    await expect(picker).toHaveAttribute('aria-expanded', 'false');
 
     await expect(page.getByText(/Failed to load/i)).toHaveCount(0);
   });

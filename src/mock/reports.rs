@@ -9,9 +9,10 @@ use crate::models::{
     TierHealth,
 };
 use crate::server::analytics_service::{
-    effective_bucket_seconds, fill_missing_buckets, AnalyticsRange, AnalyticsSnapshot,
-    DenialReasonCount, KeyTrafficRow, LatencyBucket, QuotaPressureRow, RateLimitUsageSnapshot,
-    TimeGranularity, TrafficBucket, UsageBucket, UsageKeyOption, WindowSummary,
+    effective_bucket_seconds, fill_missing_buckets, usage_key_search_id, usage_key_search_term,
+    AnalyticsRange, AnalyticsSnapshot, DenialReasonCount, KeyTrafficRow, LatencyBucket,
+    QuotaPressureRow, RateLimitUsageSnapshot, TimeGranularity, TrafficBucket, UsageBucket,
+    UsageKeyOption, WindowSummary, USAGE_KEY_SEARCH_LIMIT,
 };
 
 pub async fn get_dashboard_stats(
@@ -271,6 +272,44 @@ pub async fn get_analytics_snapshot(
     })
 }
 
+pub async fn search_usage_keys(query: String) -> Result<Vec<UsageKeyOption>, ServerFnError> {
+    Ok(matching_usage_keys(&super::load().keys, &query))
+}
+
+fn matching_usage_keys(keys: &[AuthenticationKey], query: &str) -> Vec<UsageKeyOption> {
+    let Some(term) = usage_key_search_term(query) else {
+        return Vec::new();
+    };
+    let requested_id = usage_key_search_id(term);
+    let term = term.to_lowercase();
+    let mut matches: Vec<_> = keys
+        .iter()
+        .filter_map(|key| {
+            let (matches, exact) = if let Some(id) = requested_id {
+                (key.id == id, true)
+            } else {
+                let credential = key.key.to_lowercase();
+                let username = key.username.as_deref().unwrap_or_default().to_lowercase();
+                (
+                    credential.contains(&term) || username.contains(&term),
+                    credential == term || username == term,
+                )
+            };
+            matches.then_some((Reverse(exact), key.id, key))
+        })
+        .collect();
+    matches.sort_unstable_by_key(|&(exact, id, _)| (exact, id));
+    matches
+        .into_iter()
+        .take(USAGE_KEY_SEARCH_LIMIT)
+        .map(|(_, _, key)| usage_key_option(key))
+        .collect()
+}
+
+fn usage_key_option(key: &AuthenticationKey) -> UsageKeyOption {
+    UsageKeyOption::from_stored_key(i64::from(key.id), &key.key, key.username.clone())
+}
+
 pub async fn get_rate_limit_usage(
     range: AnalyticsRange,
     auth_key_id: Option<i64>,
@@ -291,11 +330,7 @@ pub async fn get_rate_limit_usage(
             .keys
             .into_iter()
             .take(200)
-            .map(|row| UsageKeyOption {
-                auth_key_id: i64::from(row.key.id),
-                auth_key: row.key.key.clone(),
-                username: row.key.username.clone(),
-            })
+            .map(|row| usage_key_option(row.key))
             .collect(),
         bucket_secs: report.bucket_secs,
     })
@@ -415,6 +450,35 @@ fn sample_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_key_search_includes_idle_keys_and_orders_exact_matches_first() {
+        let mut sample = super::super::seed::sample();
+        let idle = &mut sample.keys[0];
+        assert_eq!(idle.device_id, "-");
+        idle.username = Some("Robin".into());
+        idle.id = 99;
+
+        let by_name = matching_usage_keys(&sample.keys, " rObIn ");
+        assert_eq!(by_name[0].auth_key_id, 99);
+        assert!(by_name.iter().any(|option| option.auth_key_id == 2));
+        assert_eq!(matching_usage_keys(&sample.keys, "#99"), by_name[..1]);
+        assert_eq!(
+            matching_usage_keys(&sample.keys, "SaMpLe_0001"),
+            by_name[..1]
+        );
+        assert_eq!(
+            matching_usage_keys(&sample.keys, "MOCK_SAMPLE_0001_062F"),
+            by_name[..1]
+        );
+        assert_eq!(by_name[0].auth_key, "mock_…062f");
+        assert!(matching_usage_keys(&sample.keys, "%").is_empty());
+        assert!(matching_usage_keys(&sample.keys, "sam_le_0001").is_empty());
+        assert_eq!(
+            matching_usage_keys(&sample.keys, "sample").len(),
+            USAGE_KEY_SEARCH_LIMIT
+        );
+    }
 
     #[test]
     fn chart_totals_match_table_and_usage_filter() {

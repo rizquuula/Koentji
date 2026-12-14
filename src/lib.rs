@@ -42,7 +42,7 @@ mod services;
 mod services {
     pub use crate::auth::{get_current_user, login, logout};
     pub use crate::server::{
-        analytics_service::{get_analytics_snapshot, get_rate_limit_usage},
+        analytics_service::{get_analytics_snapshot, get_rate_limit_usage, search_usage_keys},
         insights_service::get_dashboard_insights,
         key_service::*,
         rate_limit_service::*,

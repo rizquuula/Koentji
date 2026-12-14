@@ -1,6 +1,7 @@
+use super::usage_filter::UsageFilter;
 use crate::server::analytics_service::{
     effective_granularity, AnalyticsRange, AnalyticsSnapshot, RateLimitUsageSnapshot,
-    TimeGranularity,
+    TimeGranularity, UsageKeyOption,
 };
 use crate::services::{get_analytics_snapshot, get_rate_limit_usage};
 use crate::ui::analytics::panels::{
@@ -8,8 +9,8 @@ use crate::ui::analytics::panels::{
     UsageChart,
 };
 use crate::ui::analytics::summary_cards::SummaryCards;
-use crate::ui::analytics::tables::{key_label, BusiestKeysTable, QuotaPressureTable};
-use crate::ui::design::{Button, ButtonVariant, PageHeader, Select};
+use crate::ui::analytics::tables::{BusiestKeysTable, QuotaPressureTable};
+use crate::ui::design::{Button, ButtonVariant, PageHeader};
 use crate::ui::shell::layout::Layout;
 use leptos::prelude::*;
 
@@ -26,16 +27,8 @@ const DEFAULT_REFRESH_SECS: u64 = 0;
 const REFRESH_OPTIONS: [(&str, u64); 5] =
     [("Off", 0), ("5s", 5), ("15s", 15), ("30s", 30), ("60s", 60)];
 
-/// Parse a non-empty string to `Some(i64)`, empty string to `None`. The
-/// dropdown stores the key id as a string (HTML value attributes are always
-/// strings); this converts back for the server fn param.
-fn parse_key_id(s: String) -> Option<i64> {
-    if s.is_empty() {
-        None
-    } else {
-        s.parse::<i64>().ok()
-    }
-}
+type UsageScope = (AnalyticsRange, TimeGranularity, Option<i64>);
+type UsageResult = (UsageScope, Result<RateLimitUsageSnapshot, ServerFnError>);
 
 #[component]
 pub fn AnalyticsPage() -> impl IntoView {
@@ -44,7 +37,7 @@ pub fn AnalyticsPage() -> impl IntoView {
     // paint against the memory-capped ClickHouse. The bucket selector still
     // offers Hourly/Minutely for a finer view on demand.
     let granularity = RwSignal::new(TimeGranularity::Daily);
-    let selected_key = RwSignal::new(String::new());
+    let selected_key = RwSignal::new(None::<UsageKeyOption>);
     // `0` is the "Off" sentinel — see `REFRESH_OPTIONS`.
     let refresh_secs = RwSignal::new(DEFAULT_REFRESH_SECS);
 
@@ -52,9 +45,18 @@ pub fn AnalyticsPage() -> impl IntoView {
         move || (range.get(), granularity.get()),
         |(r, g)| get_analytics_snapshot(r, g),
     );
+    let scope = Signal::derive(move || {
+        (
+            range.get(),
+            granularity.get(),
+            selected_key.with(|key| key.as_ref().map(|k| k.auth_key_id)),
+        )
+    });
     let usage_resource = Resource::new(
-        move || (range.get(), granularity.get(), selected_key.get()),
-        |(r, g, k)| get_rate_limit_usage(r, parse_key_id(k), g),
+        move || scope.get(),
+        |request @ (range, granularity, id)| async move {
+            (request, get_rate_limit_usage(range, id, granularity).await)
+        },
     );
 
     // Keep the last successful report visible during polling and transient failures.
@@ -231,7 +233,7 @@ pub fn AnalyticsPage() -> impl IntoView {
                                 <LatencyPanel has_latency=has_latency/>
                                 <DenialReasonsPanel has_denials=has_denials/>
                             </div>
-                            <UsageReport resource=usage_resource range=range selected_key=selected_key/>
+                            <UsageReport resource=usage_resource scope=scope selected_key=selected_key/>
                             <div class="analytics-group analytics-table-group">
                                 {move || report.get().map(|snap| view! {
                                     <BusiestKeysTable rows=snap.busiest_keys/>
@@ -248,44 +250,39 @@ pub fn AnalyticsPage() -> impl IntoView {
 
 #[component]
 fn UsageReport(
-    resource: Resource<Result<RateLimitUsageSnapshot, ServerFnError>>,
-    range: RwSignal<AnalyticsRange>,
-    selected_key: RwSignal<String>,
+    resource: Resource<UsageResult>,
+    scope: Signal<UsageScope>,
+    selected_key: RwSignal<Option<UsageKeyOption>>,
 ) -> impl IntoView {
-    let last_good = RwSignal::new(None::<RateLimitUsageSnapshot>);
+    // A stale snapshot is useful during polling, but never under a different key or time window.
+    let last_good = RwSignal::new(None::<(UsageScope, RateLimitUsageSnapshot)>);
     Effect::new(move || {
-        if let Some(Ok(snap)) = resource.get() {
-            render_usage_chart(&snap, range.get_untracked() == AnalyticsRange::Last24h);
-            last_good.set(Some(snap));
+        if let Some((request, Ok(snap))) = resource.get() {
+            if request == scope.get_untracked() {
+                render_usage_chart(&snap, request.0 == AnalyticsRange::Last24h);
+                last_good.set(Some((request, snap)));
+            }
         }
     });
 
     let report = Signal::derive(move || {
+        let current = scope.get();
         resource
             .get()
-            .and_then(Result::ok)
-            .or_else(|| last_good.get())
+            .filter(|(request, _)| *request == current)
+            .and_then(|(_, result)| result.ok())
+            .or_else(|| {
+                last_good
+                    .get()
+                    .filter(|(request, _)| *request == current)
+                    .map(|(_, snap)| snap)
+            })
     });
-    let key_options = Memo::new(move |previous: Option<&Vec<(String, String)>>| {
-        let selected = selected_key.get();
-        let mut options = report.get().map_or_else(Vec::new, |snap| {
-            snap.available_keys
-                .into_iter()
-                .map(|key| {
-                    let label = key_label(key.username.as_deref(), &key.auth_key);
-                    (key.auth_key_id.to_string(), label)
-                })
-                .collect()
-        });
-        // Keep a selected key visible when the new window has no events for it.
-        if !selected.is_empty() && !options.iter().any(|(id, _)| id == &selected) {
-            if let Some(option) =
-                previous.and_then(|keys| keys.iter().find(|(id, _)| id == &selected))
-            {
-                options.push(option.clone());
-            }
-        }
-        options
+    let key_options = Memo::new(move |_| {
+        report
+            .get()
+            .map(|snap| snap.available_keys)
+            .unwrap_or_default()
     });
     let ready = Signal::derive(move || report.get().is_some());
     let has_data = Signal::derive(move || {
@@ -293,31 +290,12 @@ fn UsageReport(
             .get()
             .is_some_and(|s| s.buckets.iter().any(|b| b.usage > 0.0))
     });
-    let load_failed = move || matches!(resource.get(), Some(Err(_)));
+    let load_failed =
+        move || matches!(resource.get(), Some((request, Err(_))) if request == scope.get());
 
     view! {
         <section class="management-card analytics-panel" aria-labelledby="usage-heading">
-            <div class="analytics-panel-header">
-                <h2 class="analytics-panel-title" id="usage-heading">"Rate-limit usage consumed"</h2>
-                <label class="analytics-control analytics-user" for="analytics-key-filter">
-                    "Filter by user"
-                    <Select value=selected_key id="analytics-key-filter">
-                        <option value="">"All users"</option>
-                        <For each=move || key_options.get() key=Clone::clone let:option>
-                            {
-                                let (value, label) = option;
-                                let selection = value.clone();
-                                view! {
-                                    <option
-                                        value=value
-                                        selected=move || selected_key.get() == selection
-                                    >{label}</option>
-                                }
-                            }
-                        </For>
-                    </Select>
-                </label>
-            </div>
+            <UsageFilter options=key_options selected=selected_key/>
             <Show when=load_failed>
                 <div class="management-error" role="alert">
                     "Failed to load rate-limit usage."

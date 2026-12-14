@@ -206,16 +206,54 @@ pub struct UsageBucket {
     pub usage: f64,
 }
 
-/// One entry in the key-picker dropdown: the numeric id (used as the filter
-/// param so the server fn receives a typed `i64`) plus the key string for
-/// display (truncated client-side) and the owning `username` from Postgres, so
-/// the admin picks a person rather than a hash. `username` is `None` for an
-/// unnamed or deleted key, and the label falls back to the key alone.
+/// One key-picker entry, with a numeric filter id, a safe key label, and an
+/// optional owner name. The key label is masked or derived from the id.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UsageKeyOption {
     pub auth_key_id: i64,
     pub auth_key: String,
     pub username: Option<String>,
+}
+
+#[cfg(any(feature = "ssr", feature = "mock", test))]
+impl UsageKeyOption {
+    pub(crate) fn from_stored_key(auth_key_id: i64, key: &str, username: Option<String>) -> Self {
+        // Reveal at most five leading and four trailing characters. Keys too
+        // short to hide at least eight characters use the id label instead.
+        let len = key.chars().count();
+        let auth_key = if len >= 17 {
+            let prefix: String = key.chars().take(5).collect();
+            let suffix: String = key.chars().skip(len - 4).collect();
+            format!("{prefix}…{suffix}")
+        } else {
+            format!("key:{auth_key_id}")
+        };
+        Self {
+            auth_key_id,
+            auth_key,
+            username,
+        }
+    }
+}
+
+#[cfg(any(feature = "ssr", feature = "mock"))]
+pub(crate) const USAGE_KEY_SEARCH_LIMIT: usize = 20;
+
+#[cfg(any(feature = "ssr", feature = "mock"))]
+pub(crate) fn usage_key_search_term(query: &str) -> Option<&str> {
+    let term = query.trim();
+    // The key and username columns both hold at most 255 characters.
+    (!term.is_empty() && term.chars().take(256).count() <= 255 && !term.contains('\0'))
+        .then_some(term)
+}
+
+#[cfg(any(feature = "ssr", feature = "mock"))]
+pub(crate) fn usage_key_search_id(term: &str) -> Option<i32> {
+    let id = term.strip_prefix('#')?;
+    if !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
 }
 
 /// Payload returned by `get_rate_limit_usage`. Carries the densified usage
@@ -442,7 +480,30 @@ struct UsageRow {
 #[derive(clickhouse::Row, serde::Deserialize)]
 struct AvailableKeyRow {
     auth_key_id: i64,
-    auth_key: String,
+}
+
+#[cfg(feature = "ssr")]
+async fn lookup_usage_keys(
+    pool: &sqlx::PgPool,
+    ids: &[i32],
+) -> Result<std::collections::HashMap<i64, UsageKeyOption>, ServerFnError> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+
+    let rows: Vec<(i32, String, Option<String>)> =
+        sqlx::query_as("SELECT id, key, username FROM authentication_keys WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(pool)
+            .await
+            .map_err(|_| ServerFnError::new("Could not load usage key labels."))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, key, username)| {
+            let id = i64::from(id);
+            (id, UsageKeyOption::from_stored_key(id, &key, username))
+        })
+        .collect())
 }
 
 /// Resolve `id -> (username, rate_limit_daily)` for a batch of key ids in a
@@ -483,6 +544,45 @@ async fn lookup_keys(
     Ok(out)
 }
 
+#[server]
+pub async fn search_usage_keys(query: String) -> Result<Vec<UsageKeyOption>, ServerFnError> {
+    super::require_admin().await?;
+
+    use actix_web::web;
+    use leptos_actix::extract;
+
+    let Some(term) = usage_key_search_term(&query) else {
+        return Ok(Vec::new());
+    };
+    let pool = extract::<web::Data<sqlx::PgPool>>().await?;
+    let rows: Vec<(i32, String, Option<String>)> = if let Some(id) = usage_key_search_id(term) {
+        sqlx::query_as("SELECT id, key, username FROM authentication_keys WHERE id = $1")
+            .bind(id)
+            .fetch_all(pool.get_ref())
+            .await
+    } else {
+        // strpos matches the term literally, including SQL wildcard characters.
+        sqlx::query_as(
+            "SELECT id, key, username FROM authentication_keys
+             WHERE strpos(lower(key), lower($1)) > 0
+                OR strpos(lower(username), lower($1)) > 0
+             ORDER BY (lower(key) = lower($1) OR COALESCE(lower(username) = lower($1), false)) DESC,
+                      id
+             LIMIT $2",
+        )
+        .bind(term)
+        .bind(USAGE_KEY_SEARCH_LIMIT as i64)
+        .fetch_all(pool.get_ref())
+        .await
+    }
+    .map_err(|_| ServerFnError::new("Could not search usage keys."))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, key, username)| UsageKeyOption::from_stored_key(i64::from(id), &key, username))
+        .collect())
+}
+
 #[server(GetRateLimitUsage, "/api")]
 pub async fn get_rate_limit_usage(
     range: AnalyticsRange,
@@ -502,7 +602,7 @@ pub async fn get_rate_limit_usage(
     // regardless of which key is currently selected.
     let keys_fut = client
         .query(
-            "SELECT auth_key_id, any(auth_key) AS auth_key
+            "SELECT auth_key_id
              FROM auth_events
              WHERE ts >= now() - INTERVAL ? second
                AND auth_key_id != 0
@@ -553,21 +653,21 @@ pub async fn get_rate_limit_usage(
         }
     };
 
-    // The dropdown labels keys by their owner, which only Postgres knows. One
-    // extra round trip after the ClickHouse fan-out: a single indexed
-    // `id = ANY` over the primary key for at most the 200 ids above.
+    // Fetch display labels from Postgres for the suggested keys. Older events
+    // can contain credentials, so only the numeric ids come from ClickHouse.
     let pool = extract::<web::Data<sqlx::PgPool>>().await?;
-    let key_ids: Vec<i64> = key_rows.iter().map(|r| r.auth_key_id).collect();
-    let key_meta = lookup_keys(pool.get_ref(), &key_ids).await?;
+    let key_ids: Vec<i32> = key_rows
+        .iter()
+        .filter_map(|row| i32::try_from(row.auth_key_id).ok())
+        .collect();
+    let mut key_options = lookup_usage_keys(pool.get_ref(), &key_ids).await?;
 
     let available_keys: Vec<UsageKeyOption> = key_rows
         .into_iter()
-        .map(|r| UsageKeyOption {
-            username: key_meta
-                .get(&r.auth_key_id)
-                .and_then(|(username, _)| username.clone()),
-            auth_key_id: r.auth_key_id,
-            auth_key: r.auth_key,
+        .map(|row| {
+            key_options
+                .remove(&row.auth_key_id)
+                .unwrap_or_else(|| UsageKeyOption::from_stored_key(row.auth_key_id, "", None))
         })
         .collect();
 
@@ -1056,6 +1156,18 @@ mod tests {
         assert_eq!(out.last().unwrap().ts_unix_ms % BUCKET_MS_24H, 0);
         assert!(out.last().unwrap().ts_unix_ms <= now);
         assert!(out.last().unwrap().ts_unix_ms > now - BUCKET_MS_24H);
+    }
+
+    #[test]
+    fn usage_key_labels_hide_credentials_and_support_unicode() {
+        let long = UsageKeyOption::from_stored_key(42, "αβγδεhidden01ζηθι", Some("Maya".into()));
+        assert_eq!(long.auth_key, "αβγδε…ζηθι");
+        assert_eq!(long.username.as_deref(), Some("Maya"));
+
+        for key in ["", "短い", "abcde1234567wxyz"] {
+            let short = UsageKeyOption::from_stored_key(42, key, None);
+            assert_eq!(short.auth_key, "key:42");
+        }
     }
 
     // --- fill_missing_usage_buckets ---
