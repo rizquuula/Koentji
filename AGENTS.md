@@ -21,7 +21,10 @@ Do not deploy the legacy app to change v3. See `docs/auth-v3-validation.md`.
   (the existing private package). The historical `ghcr.io/rizquuula/koentji`
   package is publicly pullable and unused by the deployed release; new releases
   publish only to the private package.
-- CI/CD: `.github/workflows/release.yml`. Push a git tag (`v*.*.*` style).
+- Pushes do not trigger workflows. Test and Lint run when a pull request
+  targeting main opens or reopens. Use manual runs for later revisions.
+- For an approved release, push a version tag (`v*.*.*` style), then
+  manually run `gh workflow run release.yml --ref "$TAG"` for that tag.
   GitHub Actions builds for `linux/amd64`, pushes `latest` plus the tag to the
   private package, and opens a GitHub Release.
 - Registry login uses the repo secret `CR_PAT`.
