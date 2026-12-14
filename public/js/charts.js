@@ -49,7 +49,6 @@ function drawDashboardChart(canvas, state) {
         muted: color('--muted'),
         line: color('--line'),
         panel: color('--panel'),
-        fill: color('--chart-trend-fill'),
         palette: Array.from({ length: 8 }, (_, i) => color(`--chart-color-${i + 1}`)),
         usage: Array.from({ length: 4 }, (_, i) => color(`--chart-usage-${i + 1}`)),
     };
@@ -119,7 +118,14 @@ function dashboardConfig(id, rows, colors) {
                     label: 'Keys created',
                     data: points,
                     borderColor: colors.palette[0],
-                    backgroundColor: colors.fill,
+                    backgroundColor: ({ chart }) => {
+                        const area = chart.chartArea;
+                        if (!area) return 'transparent';
+                        const fill = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+                        fill.addColorStop(0, colors.palette[0] + '45');
+                        fill.addColorStop(1, colors.palette[0] + '03');
+                        return fill;
+                    },
                     borderWidth: 2,
                     pointRadius: points.length > 10 ? 0 : 3,
                     pointHoverRadius: 5,

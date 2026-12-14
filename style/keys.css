@@ -158,9 +158,9 @@
   line-height: 1.3;
 }
 .keys-badge-neutral { background: var(--soft); color: var(--body); }
-.keys-badge-active { background: var(--tint); color: var(--accent); }
-.keys-badge-expired { color: var(--body); box-shadow: inset 0 0 0 1px var(--strong); }
-.keys-badge-revoked { background: var(--primary); color: var(--on-primary); }
+.keys-badge-active { background: var(--success-bg); color: var(--success); }
+.keys-badge-expired { background: var(--warning-bg); color: var(--warning); }
+.keys-badge-revoked { background: var(--critical-bg); color: var(--critical); }
 .keys-status-cell .keys-badge { white-space: nowrap; text-transform: capitalize; }
 .keys-status-cell .keys-badge::before {
   content: "";
@@ -181,7 +181,7 @@
   border-radius: 999px;
 }
 .keys-quota-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
-.keys-quota-warning span { background: var(--muted); }
+.keys-quota-warning span { background: var(--sunset); }
 .keys-quota-amount { font-variant-numeric: tabular-nums; }
 
 .keys-empty-row td, .keys-list-message {

@@ -16,14 +16,25 @@
   --on-primary: #fff;
   --danger: var(--ink);
   --shadow: 0 1px 2px #00000008, 0 2px 5px #00000003;
-  --chart-color-1: #151515;
-  --chart-color-2: #707070;
-  --chart-color-3: #aaaaaa;
-  --chart-color-4: #424242;
-  --chart-color-5: #cccccc;
-  --chart-color-6: #595959;
-  --chart-color-7: #909090;
-  --chart-color-8: #2a2a2a;
+  --sunset: linear-gradient(110deg, #ed4f1b, #ff9138 54%, #ffcf69);
+  --glow: radial-gradient(ellipse 65% 125% at 100% 100%, #ff8d53, transparent 78%),
+          radial-gradient(ellipse 85% 105% at 82% 68%, #ffda86, transparent 84%), #fff9f3;
+  --glow-line: #f3d6be;
+  --glow-ink: #674332;
+  --success: #116640;
+  --success-bg: #e4f6eb;
+  --warning: #904509;
+  --warning-bg: #fff0d6;
+  --critical: #ad2927;
+  --critical-bg: #ffe9e6;
+  --chart-color-1: #de5416;
+  --chart-color-2: #27799f;
+  --chart-color-3: #f7b44b;
+  --chart-color-4: #363636;
+  --chart-color-5: #579b77;
+  --chart-color-6: #c74045;
+  --chart-color-7: #ad7154;
+  --chart-color-8: #969696;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -40,14 +51,24 @@
   --primary-hover: #dadada;
   --on-primary: #111;
   --shadow: 0 1px 3px #0003;
-  --chart-color-1: #f5f5f5;
-  --chart-color-2: #a3a3a3;
-  --chart-color-3: #696969;
-  --chart-color-4: #d0d0d0;
-  --chart-color-5: #454545;
-  --chart-color-6: #bdbdbd;
-  --chart-color-7: #848484;
-  --chart-color-8: #e2e2e2;
+  --glow: radial-gradient(ellipse 74% 120% at 100% 100%, #ffac4e, transparent 72%),
+          radial-gradient(ellipse 80% 108% at 88% 73%, #b74410, transparent 85%), #241813;
+  --glow-line: #61361f;
+  --glow-ink: #ffe1c9;
+  --success: #83dfaa;
+  --success-bg: #143324;
+  --warning: #ffc371;
+  --warning-bg: #392710;
+  --critical: #ff9f91;
+  --critical-bg: #42211e;
+  --chart-color-1: #ff944d;
+  --chart-color-2: #73bdeb;
+  --chart-color-3: #ffcf69;
+  --chart-color-4: #efefef;
+  --chart-color-5: #74c99a;
+  --chart-color-6: #ff7369;
+  --chart-color-7: #d0a38a;
+  --chart-color-8: #989898;
 }
 body {
   accent-color: var(--primary);
@@ -76,6 +97,9 @@ label { color: var(--body); }
 .keys-quota-track.keys-quota-low span, .analytics-quota-track .quota-low {
   background: repeating-linear-gradient(115deg, var(--ink) 0 3px, var(--muted) 3px 5px);
 }
+.status-success { color: var(--success); background: var(--success-bg); }
+.status-warning { color: var(--warning); background: var(--warning-bg); }
+.status-critical { color: var(--critical); background: var(--critical-bg); }
 table { font-variant-numeric: tabular-nums; }
 th { letter-spacing: .045em; }
 th, td { border-color: var(--line); }

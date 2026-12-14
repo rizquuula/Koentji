@@ -35,7 +35,7 @@
 .outbound svg { width: 15px; }
 .nav-account { margin-top: auto; border-top: 1px solid var(--line); padding: 18px 0; justify-content: space-between; }
 .identity { min-width: 0; gap: 10px; padding-left: 4px; }
-.avatar { font-size: 14px; width: 35px; height: 35px; border-radius: 50%; font-weight: 650; background: var(--tint); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.avatar { font-size: 14px; width: 35px; height: 35px; border-radius: 50%; font-weight: 650; background: linear-gradient(135deg, #ffdc91, #ff9061); color: #301609; display: grid; place-items: center; flex-shrink: 0; }
 .identity div { min-width: 0; }
 .identity strong { color: var(--ink); font-size: 14px; display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .identity small { color: var(--muted); font-size: 12px; display: block; }

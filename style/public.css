@@ -18,7 +18,7 @@
   font-size: 13px; font-weight: 550; color: var(--accent); margin: 0 0 22px;
   display: flex; gap: 11px; align-items: center;
 }
-.eyebrow span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--tint); }
+.eyebrow span { width: 7px; height: 7px; border-radius: 50%; background: #f47825; box-shadow: 0 0 0 4px var(--warning-bg); }
 .hero h1 { font-size: clamp(44px, 5.6vw, 76px); letter-spacing: -.068em; line-height: 1.06; font-weight: 660; }
 .hero em { color: var(--accent); font-family: Georgia, "Times New Roman", serif; font-size: 1.08em; font-weight: 500; letter-spacing: -.055em; }
 .hero-copy > p:not(.eyebrow) { font-size: clamp(16px, 1.38vw, 19px); letter-spacing: -.015em; line-height: 1.65; max-width: 445px; margin: 24px 0 30px; color: var(--muted); }
@@ -27,10 +27,14 @@
   position: relative; display: grid; justify-items: center; align-items: center;
   box-shadow: inset 0 0 0 1px var(--line);
   min-height: clamp(400px, 34vw, 455px); border-radius: 28px; overflow: hidden;
-  background: radial-gradient(circle at 73% 14%, #fff 0%, transparent 51%),
-              radial-gradient(circle at 20% 100%, #a3a3a3 0%, transparent 65%), #e5e5e5;
+  background: radial-gradient(ellipse at 75% 0%, #fff1ba, transparent 60%),
+              radial-gradient(ellipse at 4% 90%, #f26435, transparent 62%),
+              linear-gradient(140deg, #ffc984, #ffa765 56%, #ffdebb);
 }
-[data-theme=dark] .example-scene { background: radial-gradient(circle at 70% 25%, #545454, transparent 57%), #171717; }
+[data-theme=dark] .example-scene {
+  background: radial-gradient(ellipse at 80% 15%, #ffb454, transparent 56%),
+              radial-gradient(ellipse at 82% 85%, #cd4312, transparent 70%), #33170e;
+}
 .example-scene::before, .example-scene::after {
   content: ""; position: absolute; inset: 0;
   background: radial-gradient(#0000001c .75px, transparent .9px) center / 13px 13px;
@@ -59,10 +63,11 @@
 .example-key svg { width: 17px; color: var(--muted); }
 .quota-label, .example-response { justify-content: space-between; font-size: 12px; }
 .quota-label strong { font-weight: 600; }
-.quota-bar { height: 7px; margin: 10px 0 24px; background: linear-gradient(to right, var(--accent) 62.4%, var(--soft) 62.4%); border-radius: 99px; }
+.quota-bar { height: 7px; margin: 10px 0 24px; background: var(--soft); border-radius: 99px; }
+.quota-bar::before { content: ""; display: block; height: 100%; width: 62.4%; background: var(--sunset); border-radius: inherit; }
 .example-response { border-top: 1px solid var(--line); padding-top: 18px; }
-.example-response span { padding: 4px 9px; border-radius: 7px; color: var(--accent); background: var(--tint); font-weight: 650; }
-.example-response.denied span { color: var(--on-primary); background: var(--primary); }
+.example-response span { padding: 4px 9px; border-radius: 7px; color: var(--success); background: var(--success-bg); font-weight: 650; }
+.example-response.denied span { color: var(--critical); background: var(--critical-bg); }
 .capabilities { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6%; border-block: 1px solid var(--line); padding-block: 48px; }
 .capabilities svg { color: var(--accent); width: 24px; height: 24px; }
 .capabilities h2 { font-size: 18px; font-weight: 630; margin: 18px 0 8px; }
@@ -70,7 +75,7 @@
 .public-footer { padding: 36px 0; color: var(--muted); flex-wrap: wrap; }
 .public-footer .wordmark { margin-right: auto; font-size: 18px; }
 .public-footer img { width: 25px; }
-.signin { min-height: 100dvh; background: radial-gradient(ellipse at 50% 10%, var(--tint) 0%, transparent 56%), var(--canvas); }
+.signin { min-height: 100dvh; background: radial-gradient(ellipse at 63% 18%, #ffbe5c30, transparent 44%), radial-gradient(ellipse at 36% 48%, #ff702e21, transparent 48%), var(--canvas); }
 .signin main { min-height: calc(100dvh - 82px); display: grid; justify-items: center; align-content: center; gap: 22px; padding: 32px 16px 12vh; }
 .signin-panel {
   width: min(100%, 432px); background: var(--panel); border-radius: 20px; padding: clamp(24px, 4vw, 40px);

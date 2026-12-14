@@ -170,9 +170,9 @@
 }
 
 .analytics-view {
-    --analytics-allowed: var(--chart-color-1);
-    --analytics-denied: var(--chart-color-2);
-    --analytics-p50: var(--chart-color-7);
+    --analytics-allowed: var(--chart-color-2);
+    --analytics-denied: var(--chart-color-1);
+    --analytics-p50: var(--chart-color-2);
     --analytics-p95: var(--chart-color-1);
     --analytics-p99: var(--chart-color-6);
     --analytics-usage: var(--chart-color-1);
@@ -264,8 +264,9 @@
 }
 
 .analytics-metric:first-child {
-    background: var(--tint);
-    border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+    background: var(--glow);
+    border-color: var(--glow-line);
+    --muted: var(--glow-ink);
 }
 
 .analytics-metric-title {
