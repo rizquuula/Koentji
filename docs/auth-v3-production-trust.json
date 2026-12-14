@@ -1,0 +1,12 @@
+{
+  "v": 3,
+  "test_only": false,
+  "root_kid": "koentji-manifest-root-202612",
+  "root_public_jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "6edczUkAomEKY2SVbzAIpupPOoaaV7PKZKwBAyA93AU",
+    "y": "Z5iERz0x_I5nOat5wIGtnOk6zlSAi4ciGTwU81RSFRc"
+  },
+  "minimum_manifest_epoch": 2
+}

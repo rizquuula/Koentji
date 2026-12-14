@@ -1,6 +1,6 @@
-# Auth v3 server trial
+# Auth v3 server
 
-This branch adds an isolated v3 protocol alongside the existing authentication API. It is a server candidate for end-to-end testing before addon migration. Under the coexistence policy updated on 3 December 2026, the same eligible bound license row can authenticate through `/v1/auth`, the `/v2/auth` compatibility alias, and v3 after enrollment.
+Production serves `/v3` on a separate backend. Pilot clients must receive the [public root pin](auth-v3-production-trust.json) through their trusted release channel. Verify the manifest against that pin before enrollment. Do not derive the pin from the endpoint being checked. Under the coexistence policy updated on 3 December 2026, the same eligible bound license row can authenticate through `/v1/auth`, the `/v2/auth` compatibility alias, and v3 after enrollment.
 
 V3 enrollment does not disable legacy credential access. Installation proof,
 signed challenges, encrypted leases, and replay controls remain mandatory on
@@ -26,7 +26,7 @@ predating the guard cannot obey a lock they do not acquire. A provider alone doe
 not complete trust-root renewal, backup reconciliation, proxy identity or actual
 addon acceptance requirements.
 
-Startup validates secure administrator/session settings before database writes.
+The legacy server validates administrator and session settings before database writes. The separate v3 binary runs no migrations and exposes no administrator or legacy routes.
 Migration lock waits are capped at five seconds and statements at sixty seconds,
 preserving stricter operator limits. These transaction-local caps do not guarantee
 uninterrupted legacy latency during contended DDL. The infra rollout runbook
@@ -201,9 +201,10 @@ claims are only rejection bounds; OpenBao's TokenReview authenticates it.
 Provider outages fail v3 issuance with a sanitized 503 and transaction rollback.
 V1/v2 and database readiness do not depend on OpenBao. A running process can
 still unwrap requests with its already-loaded recipient key; it must obtain
-every new server signature from OpenBao. Configuration is a startup snapshot:
-publish a reviewed higher-epoch manifest and replace every pod before the old
-snapshot expires. Database runtime binding fences stale snapshots during a
+every new server signature from OpenBao. The original server reads configuration at startup. The dedicated
+`koentji-v3` binary polls the projected directory every five seconds, validates
+the full configuration against a separately mounted root and promotes it before
+replacing the per-request snapshot. The root itself is pinned at startup. Database runtime binding fences stale snapshots during a
 promotion. Normal renewal must preserve the pepper identity and wrapped keys;
 pepper replacement requires a separately reviewed verifier migration.
 

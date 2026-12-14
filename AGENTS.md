@@ -7,11 +7,13 @@ The workspace crate is `koentji`.
 It runs on the RKE2 cluster in namespace `koentji` with 3 replicas, one pod per node.
 PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, service `main-rw`).
 
-Production runs `v0.3.0` at source `9578785`; v1/v2 remain supported.
-`AUTH_V3_PROVIDER=disabled` and `AUTH_V3_ISSUANCE_ENABLED=false` remain explicit
-pending the manifest-renewal decision and recovery-material custody. Published
-v3 configuration does not authorize enabling those flags. See
-`docs/auth-v3-validation.md` for evidence.
+The legacy Deployment runs `v0.3.0` at source `9578785` for v1/v2 and the UI.
+Keep its `AUTH_V3_PROVIDER=disabled` and `AUTH_V3_ISSUANCE_ENABLED=false`.
+Since 14 December 2026 only the separate `koentji-v3` Deployment issues v3.
+Build that binary from a clean source tree with `Dockerfile.v3` for Linux amd64.
+Use the existing private package with an immutable child digest and a separate
+`auth-v3-<source>` tag. Its manifests are under `manifests/koentji/v3/` in AMM.
+Do not deploy the legacy app to change v3. See `docs/auth-v3-validation.md`.
 
 ## Release pipeline (GHCR)
 

@@ -1,18 +1,52 @@
 # Auth v3 validation and deployment record
 
-Validation record updated: 7 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
+Validation record updated: 14 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
 Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
 `/Users/rizquuula/Playground/Koentji`.
 
 This evidence covers the Koentji server implementation and its production
-foundation deployment. V3 issuance activation and addon migration remain
-separate work. Historical sections below retain the results and limits of each
+foundation deployment and the separate v3 activation. Add-on migration remains
+a separate decision. Historical sections below retain the results and limits of each
 earlier milestone. The policy updated on 3 December 2026 keeps the
 same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
+
+## Production pilot on 14 December 2026
+
+Only `/v3` routes to the three dedicated `koentji-v3` replicas, one per node.
+The legacy pods retained their UIDs, configuration and zero restart counts.
+Source `1f9358912092` was built using `Dockerfile.v3`. The private Linux amd64
+child digest is `sha256:50c708a6aed1927eaa70aa0664f799fdae5985abf441cea6bf1e1e52ee219fa2`.
+No new legacy release or database migration was needed.
+
+The [approved public trust bundle](auth-v3-production-trust.json) supersedes
+the expired pre-pilot authority. The separate OpenBao manifest signer uses
+wg50 Transit for unseal. The original three voters still serve runtime keys.
+Kubernetes checks every ten minutes and renews after about twelve hours.
+The first deployed manifest was epoch 2. All three pods, the public endpoint
+and a restored SQL registry agreed on its SHA-256
+`02ce3969c8ed4c6e5383747f951dc1b4c0d9d3c4c58a80add181515b20c4320d`.
+An older replica can return v3-only 503 during projection convergence.
+
+A PostgreSQL 18 rehearsal passed before the live promotion. The first legacy
+probe sequence included one database pool timeout on a v2 wrong-device request.
+Per-node retests passed. The first v3 enrollment returned 503 and the dedicated
+Ingress was removed. A direct v3 request also returned 503 before passing on
+retest. The cause of those v3 responses was not established. No deadlines were
+relaxed. All replicas subsequently passed signed challenge, activation,
+renewal and exact retry checks. After reopening the route, the Go consumer
+verified the public enrollment, lease, renewal and identical retry ciphertext.
+The same synthetic license retained exact v1/v2 quota before and after enrollment
+(100 → 98 → 96). Wrong-device, over-quota, expired and revoked checks passed.
+All test credentials and installations were retired. No customer was enrolled.
+
+To roll back, remove the dedicated Ingress and stop only the v3 backend. Keep
+the SQL registry, license state, signer storage and verified provider generation.
+Follow the [AMM recovery procedure](https://github.com/rizquuula/amm-infra/blob/main/docs/machine/procedural/koentji-v3-renewal.md).
+The original deployment record below describes the previous state.
 
 ## Production foundation deployed: 7 December 2026
 
