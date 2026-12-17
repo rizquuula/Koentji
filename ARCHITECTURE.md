@@ -8,7 +8,7 @@ schema or revocation policy needs verification across all three API versions.
 
 ## Production topology
 
-As of 14 December 2026, Traefik selects the backend by path in the RKE2
+As of 17 December 2026, Traefik selects the backend by path in the RKE2
 `koentji` namespace. The more specific `/v3` prefix takes precedence over `/`.
 
 ```text
@@ -22,8 +22,8 @@ koentji.lorongdimensi.com
 
 | Workload | Deployed source | Responsibility | SQLx pool limit per pod |
 | --- | --- | --- | --- |
-| [`koentji`](src/main.rs) | `v0.4.0` at `e8bf566` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
-| [`koentji-v3`](src/bin/koentji-v3.rs) | `auth-v3-1f9358912092` | Manifest, challenges, activation, recovery and lease renewal | 3 |
+| [`koentji`](src/main.rs) | `v0.5.0` at `5b4d36f3bdd0` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
+| [`koentji-v3`](src/bin/koentji-v3.rs) | `auth-v3-5b4d36f3bdd0` | Manifest, challenges, activation, recovery and lease renewal | 3 |
 
 Each Deployment targets one replica per node in steady state and rolls with
 `maxSurge: 1` and `maxUnavailable: 0`. Both connect to `koentjilab` on the
@@ -101,6 +101,10 @@ The production pilot is opt-in. Deploying the server does not enroll
 customers. Add-ons receive the [public trust bundle](docs/auth-v3-production-trust.json)
 through their own trusted release channel. They verify the manifest against
 that root and minimum epoch before disclosing a credential.
+
+Production accepts all valid add-on IDs through the signed `*` scope introduced
+at epoch 8. Clients always send a concrete ID. A license row can have one
+active installation. Switching add-ons requires a reset and fresh keys.
 
 | Step | Contract |
 | --- | --- |

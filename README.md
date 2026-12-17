@@ -90,7 +90,7 @@ V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://k
 
 ### Auth v3 production pilot
 
-Start with the [add-on integration guide](docs/addon-v3-integration.md) for first sign-in, automatic refresh, restart recovery and pilot checks. The [signed manifest](docs/auth-v3-server.md#add-on-ids-and-rollout) can authorize a single add-on ID or all valid IDs with `*`. Each license row supports one active v3 installation. Switching add-ons requires an operator reset and fresh keys. Distribute the [production public trust bundle](docs/auth-v3-production-trust.json) through your trusted release channel.
+Start with the [add-on integration guide](docs/addon-v3-integration.md) for first sign-in, automatic refresh, restart recovery and pilot checks. Production uses a [signed manifest](docs/auth-v3-server.md#add-on-ids-and-rollout) with `*` to accept all valid add-on IDs. Use your own concrete ID in requests. See the [web Quickstart](https://koentji.lorongdimensi.com/quickstart?version=v3) and [v3 DTOs](https://koentji.lorongdimensi.com/quickstart?version=v3&view=dto). Each license row supports one active v3 installation. Switching add-ons requires an operator reset and fresh keys. Distribute the [production public trust bundle](docs/auth-v3-production-trust.json) through your trusted release channel.
 
 Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling. Clients must never automatically fall back to v1 or v2 on failure.
 

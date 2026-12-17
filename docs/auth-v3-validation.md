@@ -1,6 +1,6 @@
 # Auth v3 validation and deployment record
 
-Validation record updated: 14 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
+Validation record updated on 17 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
 Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
@@ -13,6 +13,38 @@ earlier milestone. The policy updated on 3 December 2026 keeps the
 same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
+
+## Production release on 17 December 2026
+
+[Koentji v0.5.0](https://github.com/rizquuula/Koentji/releases/tag/v0.5.0)
+and its separate v3 backend were built from `5b4d36f3bdd0`. Each workload ran
+three ready replicas with the expected private Linux amd64 digest. The main
+workload kept v3 disabled. The [web guide](https://koentji.lorongdimensi.com/quickstart?version=v3)
+and OpenAPI schema use generic examples.
+
+Migration 012 preserved the original product on historical installations.
+On an isolated restore, both v0.5.0 and the v0.4.0 UI rollback image passed
+administrator session, first claim, device and quota checks. Keep the expanded
+schema and the v3 registry when rolling back the UI.
+
+Manifest epoch 8 introduced the signed wildcard scope for all valid add-on IDs.
+The public endpoint and all three v3 replicas served identical signed bytes.
+The public root and online keys were unchanged. A client must verify the
+current signature, scope, epoch and validity window even after a renewal.
+
+A synthetic license enrolled, renewed and returned identical ciphertext on
+exact retry. A second add-on received a signed binding denial. After an
+operator reset it enrolled with new keys and passed the same renewal checks.
+V1 and v2 consumed one unit each before and after enrollment. V3 left the
+quota unchanged. Wrong-device, over-quota, expired and revoked legacy requests
+were denied. The test license and installations were retired.
+
+The [release tests](https://github.com/rizquuula/Koentji/actions/runs/50006919968)
+and Docker build passed. The [dependency audit](https://github.com/rizquuula/Koentji/actions/runs/50006923891)
+failed on the retained Windows advisory for `actix-files` 0.6.10
+([RUSTSEC-2026-0443](https://rustsec.org/advisories/RUSTSEC-2026-0443.html)).
+It also flagged `chrono` and `paste` as unmaintained and the locked 1.0.229
+releases of `serde`, `serde_core` and `serde_derive` as yanked.
 
 ## Production pilot on 14 December 2026
 

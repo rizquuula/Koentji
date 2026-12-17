@@ -36,8 +36,8 @@ backup/rollback operations.
 ## Add-on IDs and rollout
 
 The root-signed manifest from `GET /v3/keys` authorizes either one exact
-`product` or `"product": "*"` for all valid add-on IDs. The disposable trial
-generator uses `*`. Existing manifests keep their original scope. Both the
+`product` or `"product": "*"` for all valid add-on IDs. Production and the disposable
+trial generator use `*`. Existing manifests keep their original scope. Both the
 file and OpenBao providers enforce the signed scope on challenges and
 operations, including retries.
 
@@ -178,8 +178,8 @@ floor 1, an old pod can serve a legacy sentinel claim that the new database
 trigger treats as an explicit reassignment, retiring the v3 installation.
 Upgrade the participating instances together during maintenance, or use a
 separately reviewed staged rollout that handles this mixed-version interval,
-before relying on first-claim preservation. No production deployment or live
-database migration has been performed as part of this worktree change.
+before relying on first-claim preservation. See the [production validation
+record](auth-v3-validation.md) for deployment and migration results.
 
 Exact retries are scoped by license row and request ID. A SHA-256 hash covers the exact inner signed JWS bytes, including its signature, operation, keys, and context. Exact retries return the original ciphertext and deadline for ten minutes; reusing the ID with different signed bytes conflicts. Retrying an expired lease does not extend it. A replay after result cleanup cannot reuse the consumed challenge; same-key recovery uses a fresh challenge.
 

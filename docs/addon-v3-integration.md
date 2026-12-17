@@ -2,9 +2,13 @@
 
 Use this guide to enroll an installation, check its license online at startup, and enforce short leases while the add-on runs. Choose a stable, case-sensitive product ID for your add-on. Use 1–64 ASCII characters starting with a letter or digit, followed by letters, digits, dots, underscores or hyphens. Replace `example-addon` in the example with your ID. Confirm the subscription-to-capability mapping before wiring protected features. Each existing license row supports one active v3 installation. Give independent test installations separate license rows.
 
+Use an opaque public ID if your project name is private. The challenge request
+sends this ID in JSON, and anyone holding a signed challenge can read its
+claims. Keep internal project names out of examples, fixtures and public logs.
+
 ## Choose an endpoint and pin its public root
 
-The opt-in production pilot runs at `https://koentji.lorongdimensi.com`. Use an approved pilot license and pin the production root public JWK, `root_kid`, and `minimum_manifest_epoch` from the trusted release channel before enrollment. Fetch the manifest over HTTPS and verify it against that pin. [Production trust bundle](auth-v3-production-trust.json) · [Pilot validation](auth-v3-validation.md#production-pilot-on-14-december-2026)
+The opt-in production pilot runs at `https://koentji.lorongdimensi.com`. Use an approved pilot license and pin the production root public JWK, `root_kid`, and `minimum_manifest_epoch` from the trusted release channel before enrollment. Fetch the manifest over HTTPS and verify it against that pin. [Production trust bundle](auth-v3-production-trust.json) · [Production checks](auth-v3-validation.md#production-release-on-17-december-2026)
 
 For development and automated tests, use a disposable database, a fresh synthetic license row, and matching test trust. A shared test environment should use HTTPS and distribute its pin through a trusted configuration channel. Reserve test-only trust and plain HTTP for isolated loopback testing. [Local file-provider setup](auth-v3-server.md#running-the-isolated-file-provider-trial)
 

@@ -7,7 +7,7 @@ The workspace crate is `koentji`.
 It runs on the RKE2 cluster in namespace `koentji` with 3 replicas, one pod per node.
 PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, service `main-rw`).
 
-The main Deployment runs `v0.4.0` at source `e8bf566` for v1/v2 and the redesigned UI.
+The main Deployment runs `v0.5.0` at source `5b4d36f3bdd0` for v1/v2 and the redesigned UI.
 Keep its `AUTH_V3_PROVIDER=disabled` and `AUTH_V3_ISSUANCE_ENABLED=false`.
 Since 14 December 2026 only the separate `koentji-v3` Deployment issues v3.
 Build that binary from a clean source tree with `Dockerfile.v3` for Linux amd64.
@@ -53,10 +53,13 @@ Do not deploy the legacy app to change v3. See `docs/auth-v3-validation.md`.
   Namespace pull Secret `ghcr-regcred` is required by both the app Deployment
   and backup CronJob; preserve their `imagePullSecrets` references. Node registry
   configuration alone did not establish private-pull access on every node.
-  The deployed `v0.4.0` Linux/amd64 child is
+  The deployed `v0.5.0` Linux/amd64 child is
+  `sha256:5fcbb058fdf595f076ab3e951f6caa72c9858c04f71291e204e943f9177c9327`.
+  The separate `auth-v3-5b4d36f3bdd0` child is
+  `sha256:4ad9625f7bb9dd28ecf1cf533458765e33f2b28354ca90cce1d1585c35ff3406`.
+  The tested `v0.4.0` UI and v1/v2 rollback child is
   `sha256:d6211344ded825b27f0b91386d4cd2e4f7bc303117e1e4bb5a1e201ddfa90aae`.
-  The tested `v0.3.0` UI and v1/v2 rollback child is
-  `sha256:b3eab0265a0e36ce26077f1bdf48534213a60126589a76494fa3d3f192ae7076`.
+  Preserve migration 012 and the current signed manifest during rollback.
 - docker: the image runs anywhere with Docker.
   Run `docker login ghcr.io` (account `rizquuula`), then
   `docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:<tag>`.
