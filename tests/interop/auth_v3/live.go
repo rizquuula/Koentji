@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -28,7 +29,7 @@ import (
 )
 
 const liveLimit = 32768
-const liveProduct = "retailplay-addon"
+const defaultLiveProduct = "retailplay-addon"
 const manifestType = "koentji-v3-manifest+jws"
 const challengeType = "koentji-v3-challenge+jws"
 const activationType = "koentji-v3-activate+jws"
@@ -37,6 +38,8 @@ const enrollmentType = "koentji-v3-enrollment+jws"
 const leaseType = "koentji-v3-lease+jws"
 const requestEnvelopeType = "koentji-v3-request+jwe"
 const responseEnvelopeType = "koentji-v3-response+jwe"
+
+var liveProductPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 type liveTrust struct {
 	TestOnly     bool            `json:"test_only"`
@@ -73,6 +76,7 @@ type liveKey struct {
 type liveClient struct {
 	URL              string
 	HTTP             *http.Client
+	Product          string
 	Manifest         liveManifest
 	Signing          map[string]liveKey
 	Encryption       map[string]liveKey
@@ -419,6 +423,9 @@ func (c *liveClient) exchange(path string, body []byte, contentType string) ([]b
 }
 
 func (c *liveClient) bootstrap(trust liveTrust) error {
+	if !liveProductPattern.MatchString(c.Product) {
+		return errors.New("KOENTJI_V3_TEST_PRODUCT must be a concrete addon ID.")
+	}
 	root, err := livePublic(trust.RootPublic)
 	if err != nil || !trust.TestOnly || trust.MinimumEpoch < 1 || !liveKID(trust.RootKID) {
 		return errors.New("Invalid public test trust.")
@@ -440,7 +447,7 @@ func (c *liveClient) bootstrap(trust liveTrust) error {
 	}
 	m := c.Manifest
 	now := time.Now().Unix()
-	if m.Version != 3 || m.Issuer != "koentji" || m.Product != liveProduct || m.Epoch < trust.MinimumEpoch ||
+	if m.Version != 3 || m.Issuer != "koentji" || (m.Product != c.Product && m.Product != "*") || m.Epoch < trust.MinimumEpoch ||
 		m.IssuedAt > now || m.IssuedAt < now-86400 || m.ExpiresAt <= now || m.ExpiresAt > m.IssuedAt+86400 ||
 		len(m.Signing) == 0 || len(m.Signing) > 8 || len(m.Encryption) == 0 || len(m.Encryption) > 8 {
 		return errors.New("Invalid manifest context, epoch or validity.")
@@ -518,7 +525,7 @@ func (c *liveClient) challenge(operation string) (liveChallenge, error) {
 	if err != nil {
 		return liveChallenge{}, err
 	}
-	body, _ := json.Marshal(map[string]any{"v": 3, "product": liveProduct, "operation": operation, "client_nonce": nonce})
+	body, _ := json.Marshal(map[string]any{"v": 3, "product": c.Product, "operation": operation, "client_nonce": nonce})
 	raw, start, err := c.exchange("/v3/challenge", body, "application/json")
 	if err != nil {
 		return liveChallenge{}, err
@@ -529,7 +536,7 @@ func (c *liveClient) challenge(operation string) (liveChallenge, error) {
 	}
 	v, ok := liveInteger(claims, "v")
 	if !liveExact(claims, "v", "iss", "aud", "product", "operation", "challenge_id", "client_nonce", "encryption_kid", "iat", "exp") || !ok || v != 3 ||
-		liveString(claims, "iss") != "koentji" || liveString(claims, "aud") != liveProduct || liveString(claims, "product") != liveProduct ||
+		liveString(claims, "iss") != "koentji" || liveString(claims, "aud") != c.Product || liveString(claims, "product") != c.Product ||
 		liveString(claims, "operation") != operation || liveString(claims, "client_nonce") != nonce || !liveNonce(liveString(claims, "challenge_id")) {
 		return liveChallenge{}, errors.New("Challenge context mismatch.")
 	}
@@ -556,7 +563,7 @@ func (c *liveClient) envelope(challenge liveChallenge, license, device, installa
 	}
 	path := "/v3/activate"
 	typ := activationType
-	claims := map[string]any{"v": 3, "product": liveProduct, "aud": "koentji", "operation": challenge.Operation, "method": "POST", "request_id": id, "client_nonce": challenge.Nonce, "challenge_id": challenge.ID}
+	claims := map[string]any{"v": 3, "product": c.Product, "aud": "koentji", "operation": challenge.Operation, "method": "POST", "request_id": id, "client_nonce": challenge.Nonce, "challenge_id": challenge.ID}
 	if challenge.Operation == "auth" {
 		path = "/v3/auth"
 		typ = authType
@@ -626,7 +633,7 @@ func (c *liveClient) result(claims map[string]any, key liveKey, request liveRequ
 	}
 	v, okV := liveInteger(claims, "v")
 	epoch, okEpoch := liveInteger(claims, "authorization_epoch")
-	if !liveExact(claims, fields...) || !okV || v != 3 || !okEpoch || epoch < 1 || liveString(claims, "iss") != "koentji" || liveString(claims, "aud") != liveProduct || liveString(claims, "product") != liveProduct ||
+	if !liveExact(claims, fields...) || !okV || v != 3 || !okEpoch || epoch < 1 || liveString(claims, "iss") != "koentji" || liveString(claims, "aud") != c.Product || liveString(claims, "product") != c.Product ||
 		liveString(claims, "operation") != request.Challenge.Operation || liveString(claims, "request_id") != request.ID || liveString(claims, "client_nonce") != request.Challenge.Nonce || liveString(claims, "challenge_id") != request.Challenge.ID ||
 		liveString(claims, "signing_key_thumbprint") != c.SigningThumb || liveString(claims, "encryption_key_thumbprint") != c.EncryptionThumb ||
 		!liveNonce(liveString(claims, "license_id")) || !liveNonce(liveString(claims, "installation_id")) || license != "" && liveString(claims, "license_id") != license || installation != "" && liveString(claims, "installation_id") != installation {
@@ -685,7 +692,11 @@ func runLive() error {
 	if err := liveTyped(trustRaw, &trust); err != nil {
 		return err
 	}
-	c := &liveClient{URL: base, HTTP: client}
+	product, configured := os.LookupEnv("KOENTJI_V3_TEST_PRODUCT")
+	if !configured {
+		product = defaultLiveProduct
+	}
+	c := &liveClient{URL: base, HTTP: client, Product: product}
 	if err := c.bootstrap(trust); err != nil {
 		return err
 	}

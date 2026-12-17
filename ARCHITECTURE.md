@@ -118,6 +118,10 @@ cannot extend a lease.
 
 ### Compatibility and revocation
 
+- [Migration 012](migrations/012_auth_v3_installation_product.sql) binds each
+  installation to one product. The signed manifest can authorize an exact ID
+  or all add-ons with `*`. Challenges and signed results always carry the
+  concrete ID in both `product` and `aud`.
 - A license row supports one active v3 installation. [Migration 010](migrations/010_auth_protocol_coexistence.sql)
   keeps `protocol_floor` at 1. Enrollment leaves eligible v1/v2 access and
   the legacy quota intact. V3 uses separate abuse limits and consumes no

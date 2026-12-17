@@ -22,7 +22,7 @@ use koentji::interface::http::health::{healthz, readyz, version};
 
 - **v1** authenticates an API key and device ID in one JSON request and consumes business quota. The JSON response includes the remaining quota.
 - **v2** is a compatibility alias for v1 with the same request, response, validation, and quota behavior.
-- **v3** is live as an opt-in production pilot for `retailplay-addon`. It uses signed challenges and signed, encrypted enrollment and authorization responses. V3 requests do not consume business quota. Eligible licenses can still use v1 and v2 after v3 enrollment. On self-hosted instances, v3 requires a configured provider and enabled issuance.
+- **v3** uses the root-signed manifest to authorize one add-on ID or all valid IDs. Each license row supports one active installation bound to its add-on. It uses signed challenges and signed, encrypted enrollment and authorization responses. V3 requests do not consume business quota. Eligible licenses can still use v1 and v2 after v3 enrollment. On self-hosted instances, v3 requires a configured provider and enabled issuance.
 
 V3 JOSE responses include `Cache-Control: no-store`. Send v3 requests without a `Content-Encoding` header.
 

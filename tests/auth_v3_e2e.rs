@@ -3,6 +3,9 @@
 
 mod common;
 
+const PRODUCT: &str = "retailplay-addon";
+const OTHER_PRODUCT: &str = "Store_2.0-addon";
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -40,8 +43,11 @@ impl FixtureProvider {
 #[async_trait::async_trait]
 impl V3KeyProvider for FixtureProvider {
     fn manifest(&self) -> String {
-        crypto::sign_jws(&json!({"v":3,"product":PRODUCT,"epoch":1,"iat":Utc::now().timestamp(),"exp":Utc::now().timestamp()+3600,
+        crypto::sign_jws(&json!({"v":3,"product":self.product_scope(),"epoch":1,"iat":Utc::now().timestamp(),"exp":Utc::now().timestamp()+3600,
             "signing_keys":[{"kid":"server-sign","jwk":self.signing_public()}],"encryption_keys":[{"kid":"server-enc","jwk":self.encryption_public()}]}),&self.root,MANIFEST_TYPE,"root").unwrap()
+    }
+    fn product_scope(&self) -> &str {
+        "*"
     }
     fn encryption_kid(&self) -> String {
         "server-enc".into()
@@ -173,12 +179,24 @@ async fn legacy_request(pool: &sqlx::PgPool, path: &str, key: &str, device: &str
     )
 }
 async fn challenge(server: Arc<V3Server>, provider: &FixtureProvider, operation: &str) -> Value {
+    product_challenge(server, provider, operation, PRODUCT).await
+}
+fn assert_product(claims: &Value, product: &str) {
+    assert_eq!(claims["product"], product);
+    assert_eq!(claims["aud"], product);
+}
+async fn product_challenge(
+    server: Arc<V3Server>,
+    provider: &FixtureProvider,
+    operation: &str,
+    product: &str,
+) -> Value {
     let nonce = id();
     let (status, token) = request(
         Some(server),
         "/v3/challenge",
         Some(
-            json!({"v":3,"product":PRODUCT,"operation":operation,"client_nonce":nonce}).to_string(),
+            json!({"v":3,"product":product,"operation":operation,"client_nonce":nonce}).to_string(),
         ),
     )
     .await;
@@ -190,6 +208,7 @@ async fn challenge(server: Arc<V3Server>, provider: &FixtureProvider, operation:
         "server-sign",
     )
     .unwrap();
+    assert_product(&claims, product);
     assert_eq!(claims["client_nonce"], nonce);
     assert!(claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap() <= 60);
     claims
@@ -201,7 +220,7 @@ fn activation(
     device: Option<&str>,
     operation: &str,
 ) -> Value {
-    let mut payload = json!({"v":3,"product":PRODUCT,"aud":"koentji","operation":operation,"method":"POST","path":"/v3/activate",
+    let mut payload = json!({"v":3,"product":challenge["product"],"aud":"koentji","operation":operation,"method":"POST","path":"/v3/activate",
         "request_id":id(),"challenge_id":challenge["challenge_id"],"client_nonce":challenge["client_nonce"],
         "license_key":credential,"signing_jwk":client.signing_public(),"encryption_jwk":client.encryption_public()});
     if let Some(device) = device {
@@ -210,7 +229,7 @@ fn activation(
     payload
 }
 fn auth_payload(challenge: &Value, installation: &str) -> Value {
-    json!({"v":3,"product":PRODUCT,"aud":"koentji","operation":"auth","method":"POST","path":"/v3/auth",
+    json!({"v":3,"product":challenge["product"],"aud":"koentji","operation":"auth","method":"POST","path":"/v3/auth",
         "request_id":id(),"challenge_id":challenge["challenge_id"],"client_nonce":challenge["client_nonce"],"installation_id":installation})
 }
 async fn enroll(
@@ -231,6 +250,103 @@ async fn enroll(
 }
 
 #[actix_web::test]
+async fn products_are_concrete_and_bound_to_challenges_installations_and_retries() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    for product in ["", "*", ".addon", "a/b", "a b", "x\n", "é", &"x".repeat(65)] {
+        let body = json!({"v":3,"product":product,"operation":"activate","client_nonce":id()});
+        assert_eq!(
+            request(
+                Some(server.clone()),
+                "/v3/challenge",
+                Some(body.to_string())
+            )
+            .await
+            .0,
+            400
+        );
+    }
+    product_challenge(server.clone(), &provider, "activate", &"x".repeat(64)).await;
+    let client = Client::new();
+    let row = common::a_key()
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    let proof = product_challenge(server.clone(), &provider, "activate", OTHER_PRODUCT).await;
+    let mut claims = activation(&client, &proof, &row.key, None, "activate");
+    for (product, expected) in [("*", 400), (PRODUCT, 409)] {
+        claims["product"] = json!(product);
+        let token = client.envelope(&provider, &claims, ACTIVATION_TYPE);
+        assert_eq!(
+            request(Some(server.clone()), "/v3/activate", Some(token))
+                .await
+                .0,
+            expected
+        );
+    }
+    // A mismatched request must leave the original challenge usable.
+    claims["product"] = json!(OTHER_PRODUCT);
+    let token = client.envelope(&provider, &claims, ACTIVATION_TYPE);
+    let original = request(Some(server.clone()), "/v3/activate", Some(token.clone())).await;
+    assert_eq!(original.0, 200);
+    let receipt = client.open(&provider, &original.1, ENROLLMENT_TYPE);
+    assert_product(&receipt, OTHER_PRODUCT);
+    assert_product(&receipt["lease"], OTHER_PRODUCT);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    assert_eq!(
+        request(Some(server.clone()), "/v3/activate", Some(token)).await,
+        original
+    );
+    claims["product"] = json!(PRODUCT);
+    let relabeled = client.envelope(&provider, &claims, ACTIVATION_TYPE);
+    assert_eq!(
+        request(Some(server.clone()), "/v3/activate", Some(relabeled))
+            .await
+            .0,
+        409
+    );
+
+    for operation in ["auth", "recover", "activate"] {
+        for product in [PRODUCT, OTHER_PRODUCT] {
+            let proof = product_challenge(server.clone(), &provider, operation, product).await;
+            let (path, token, success_type) = if operation == "auth" {
+                let payload = auth_payload(&proof, installation);
+                (
+                    "/v3/auth",
+                    client.envelope(&provider, &payload, AUTH_TYPE),
+                    LEASE_TYPE,
+                )
+            } else {
+                let payload = activation(&client, &proof, &row.key, None, operation);
+                let typ = if operation == "recover" {
+                    RECEIPT_TYPE
+                } else {
+                    ENROLLMENT_TYPE
+                };
+                (
+                    "/v3/activate",
+                    client.envelope(&provider, &payload, ACTIVATION_TYPE),
+                    typ,
+                )
+            };
+            let (status, response) = request(Some(server.clone()), path, Some(token)).await;
+            let claims = if product == OTHER_PRODUCT {
+                assert_eq!(status, 200);
+                client.open(&provider, &response, success_type)
+            } else {
+                assert_eq!(status, 401);
+                let denial = client.open(&provider, &response, DENIAL_TYPE);
+                assert_eq!(denial["reason"], "binding_mismatch");
+                denial
+            };
+            assert_product(&claims, product);
+            assert_eq!(claims["installation_id"], installation);
+        }
+    }
+}
+
+#[actix_web::test]
 async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
@@ -245,7 +361,7 @@ async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
         "root",
     )
     .unwrap();
-    assert_eq!(manifest["product"], PRODUCT);
+    assert_eq!(manifest["product"], "*");
     let (builder, _, receipt) = enroll(&pool, server.clone(), &provider, &client).await;
     let installation = receipt["installation_id"].as_str().unwrap();
     assert!(
@@ -775,7 +891,7 @@ async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_key
         },
     ];
     for proposed in proposed_pairs {
-        let ch = challenge(server.clone(), &provider, "activate").await;
+        let ch = product_challenge(server.clone(), &provider, "activate", OTHER_PRODUCT).await;
         let payload = activation(
             &proposed,
             &ch,
@@ -807,7 +923,7 @@ async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_key
         "retired pairs cannot create another identity"
     );
     let new = Client::new();
-    let ch = challenge(server.clone(), &provider, "activate").await;
+    let ch = product_challenge(server.clone(), &provider, "activate", OTHER_PRODUCT).await;
     let payload = activation(
         &new,
         &ch,
@@ -823,6 +939,7 @@ async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_key
     .await;
     assert_eq!(status, 200, "{response}");
     let new_receipt = new.open(&provider, &response, ENROLLMENT_TYPE);
+    assert_product(&new_receipt, OTHER_PRODUCT);
     assert_ne!(new_receipt["installation_id"], receipt["installation_id"]);
     assert_eq!(new_receipt["license_id"], receipt["license_id"]);
     assert!(
@@ -1592,13 +1709,42 @@ async fn stale_sentinel_recovery_rejects_ambiguous_registered_key_pairs() {
         receipts[1]["installation_id"]
     );
     assert_ne!(receipts[0]["license_id"], receipts[1]["license_id"]);
+    // The same registered pair on a different product can still identify
+    // one row. The two original rows must remain ambiguous for their product.
+    let third = common::a_key()
+        .with_key(&one.key)
+        .with_device("real-device-three")
+        .with_subscription("basic")
+        .insert(&pool)
+        .await;
+    for (op, device, typ) in [
+        ("activate", third.device_id.as_str(), ENROLLMENT_TYPE),
+        ("recover", "-", RECEIPT_TYPE),
+    ] {
+        let proof = product_challenge(server.clone(), &provider, op, OTHER_PRODUCT).await;
+        let payload = activation(&client, &proof, &third.key, Some(device), op);
+        let (status, response) = request(
+            Some(server.clone()),
+            "/v3/activate",
+            Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+        )
+        .await;
+        assert_eq!(status, 200, "{response}");
+        let result = client.open(&provider, &response, typ);
+        assert_product(&result, OTHER_PRODUCT);
+        receipts.push(result);
+    }
+    assert_eq!(
+        receipts[2]["installation_id"],
+        receipts[3]["installation_id"]
+    );
     let before: Vec<(i32, String, Option<chrono::DateTime<Utc>>)> = sqlx::query_as(
         "SELECT license_id,id,revoked_at FROM auth_v3_installations ORDER BY license_id",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(before.len(), 2);
+    assert_eq!(before.len(), 3);
     assert!(before.iter().all(|(_, _, revoked)| revoked.is_none()));
     let state_before:Vec<(i32,String,i64,i16)>=sqlx::query_as("SELECT license_id,public_id,authorization_epoch,protocol_floor FROM auth_v3_license_state ORDER BY license_id")
         .fetch_all(&pool).await.unwrap();
@@ -1606,7 +1752,7 @@ async fn stale_sentinel_recovery_rejects_ambiguous_registered_key_pairs() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(results_before, 2);
+    assert_eq!(results_before, 4);
 
     let proof = challenge(server.clone(), &provider, "recover").await;
     let ambiguous = activation(&client, &proof, &one.key, Some("-"), "recover");

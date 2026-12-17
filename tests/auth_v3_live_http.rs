@@ -4,6 +4,8 @@
 
 mod common;
 
+const PRODUCT: &str = "another-addon";
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use josekit::jwk::{alg::ec::EcCurve, Jwk};
 use koentji::{auth_v3::*, infrastructure::crypto};
@@ -64,6 +66,8 @@ async fn challenge(port: u16, manifest: &Value, operation: &str) -> Value {
         "trial-sign",
     )
     .unwrap();
+    assert_eq!(claims["product"], PRODUCT);
+    assert_eq!(claims["aud"], PRODUCT);
     assert_eq!(claims["client_nonce"], client_nonce);
     claims
 }
@@ -186,6 +190,7 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
         "trial-root",
     )
     .unwrap();
+    assert_eq!(manifest["product"], "*");
     let signing = Jwk::generate_ec_key(EcCurve::P256).unwrap();
     let encryption = Jwk::generate_ec_key(EcCurve::P256).unwrap();
     let proof = challenge(port, &manifest, "activate").await;

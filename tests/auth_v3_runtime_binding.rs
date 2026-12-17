@@ -4,6 +4,8 @@
 
 mod common;
 
+const PRODUCT: &str = "retailplay-addon";
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -188,6 +190,79 @@ async fn domain_snapshot(pool: &PgPool) -> Value {
 }
 
 #[actix_web::test]
+async fn snapshot_promotion_requires_the_installation_product_column() {
+    let pool = common::fresh_pool().await;
+    let material = Material::new();
+    let (provider, pepper, version) = load_provider(&material.config);
+    let binding = provider.runtime_binding(&pepper, &version).unwrap();
+    // Shadow the current table on a private connection to simulate schema 011.
+    let old_schema = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*pool.connect_options()).clone())
+        .await
+        .unwrap();
+    sqlx::query("CREATE TEMP TABLE auth_v3_installations (id text)")
+        .execute(&old_schema)
+        .await
+        .unwrap();
+    assert!(binding.promote(&old_schema).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM auth_v3_manifest_epoch")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    binding.promote(&pool).await.unwrap();
+}
+
+#[actix_web::test]
+async fn narrowed_manifest_rejects_other_products_even_with_a_previous_challenge() {
+    let pool = common::fresh_pool().await;
+    let material = Material::new();
+    let all = configured(&pool, &material.config).await;
+    let (client, installation) = enroll(&pool, all.clone(), &material.config).await;
+    let pending = challenge(all, &material.config, "auth").await;
+    let claims = json!({"v":3,"product":PRODUCT,"aud":"koentji","operation":"auth","method":"POST","path":"/v3/auth",
+        "request_id":id(),"client_nonce":pending["client_nonce"],"challenge_id":pending["challenge_id"],"installation_id":installation});
+    let token = client.envelope(&material.config, &claims, AUTH_TYPE);
+
+    let mut next = material.next();
+    let mut payload = manifest(&next);
+    for product in ["", "addon/*", "bad id", &"a".repeat(65)] {
+        payload["product"] = json!(product);
+        next.manifest =
+            crypto::sign_jws(&payload, &material.root, MANIFEST_TYPE, &next.root_kid).unwrap();
+        assert!(ExperimentalFileProvider::from_bytes(&serde_json::to_vec(&next).unwrap()).is_err());
+    }
+    payload["product"] = json!("store-addon");
+    next.manifest =
+        crypto::sign_jws(&payload, &material.root, MANIFEST_TYPE, &next.root_kid).unwrap();
+    let restricted = configured(&pool, &next).await;
+    assert_eq!(
+        request(restricted.clone(), "/v3/auth", Some(token)).await.0,
+        400
+    );
+    assert_eq!(
+        request(
+            restricted.clone(),
+            "/v3/challenge",
+            Some(challenge_body("auth"))
+        )
+        .await
+        .0,
+        400
+    );
+    let body = json!({"v":3,"product":"store-addon","operation":"activate","client_nonce":id()});
+    assert_eq!(
+        request(restricted, "/v3/challenge", Some(body.to_string()))
+            .await
+            .0,
+        200
+    );
+}
+
+#[actix_web::test]
 async fn promotion_fences_existing_services_without_changing_enrollment_or_replay_state() {
     let pool = common::fresh_pool().await;
     let material = Material::new();
@@ -224,6 +299,9 @@ struct BlockingProvider {
 impl V3KeyProvider for BlockingProvider {
     fn manifest(&self) -> String {
         self.inner.manifest()
+    }
+    fn product_scope(&self) -> &str {
+        self.inner.product_scope()
     }
     fn encryption_kid(&self) -> String {
         self.inner.encryption_kid()

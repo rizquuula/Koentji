@@ -16,7 +16,22 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::infrastructure::crypto::{self, CryptoError, MAX_ENVELOPE_BYTES};
 
-pub const PRODUCT: &str = "retailplay-addon";
+/// Only an offline root-signed manifest may use this scope.
+pub(crate) const ALL_PRODUCTS: &str = "*";
+
+pub(crate) fn valid_product(product: &str) -> bool {
+    let bytes = product.as_bytes();
+    bytes.len() <= 64
+        && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(b))
+}
+
+fn product_allowed(scope: &str, product: &str) -> bool {
+    valid_product(product) && (scope == ALL_PRODUCTS || scope == product)
+}
+
 pub const REQUEST_ENVELOPE_TYPE: &str = "koentji-v3-request+jwe";
 pub const RESPONSE_ENVELOPE_TYPE: &str = "koentji-v3-response+jwe";
 pub const MANIFEST_TYPE: &str = "koentji-v3-manifest+jws";
@@ -44,6 +59,8 @@ impl std::error::Error for ProviderError {}
 #[async_trait::async_trait]
 pub trait V3KeyProvider: Send + Sync {
     fn manifest(&self) -> String;
+    /// The exact product field from the verified manifest.
+    fn product_scope(&self) -> &str;
     fn encryption_kid(&self) -> String;
     async fn decrypt_request(&self, envelope: &str) -> Result<String, ProviderError>;
     async fn sign(&self, typ: &str, claims: &Value) -> Result<String, ProviderError>;
@@ -135,6 +152,11 @@ impl V3RuntimeBinding {
     pub async fn promote(&self, pool: &PgPool) -> Result<(), V3Error> {
         let mut tx = pool.begin().await?;
         transaction_limits(&mut tx).await?;
+        // The dedicated v3 service does not run migrations. Never promote
+        // a snapshot or advertise readiness against a pre-012 schema.
+        sqlx::query("SELECT product FROM auth_v3_installations LIMIT 0")
+            .execute(&mut *tx)
+            .await?;
         // Serialize the initially absent singleton as well as later updates.
         sqlx::query("SELECT pg_advisory_xact_lock(76331004)")
             .execute(&mut *tx)
@@ -426,7 +448,7 @@ impl V3Server {
         let input: ChallengeInput = serde_json::from_value(crypto::parse_strict_json(raw)?)
             .map_err(|_| V3Error::Invalid)?;
         if input.v != 3
-            || input.product != PRODUCT
+            || !product_allowed(self.provider.product_scope(), &input.product)
             || !valid_operation(&input.operation)
             || !nonce(&input.client_nonce)
         {
@@ -456,7 +478,7 @@ impl V3Server {
         let id = random_id();
         let encryption_kid = self.provider.encryption_kid();
         let expires_at = now + chrono::Duration::seconds(60);
-        let claims = json!({"v":3,"iss":"koentji","aud":PRODUCT,"product":PRODUCT,"operation":input.operation,
+        let claims = json!({"v":3,"iss":"koentji","aud":input.product,"product":input.product,"operation":input.operation,
             "challenge_id":id,"client_nonce":input.client_nonce,"encryption_kid":encryption_kid,"iat":now.timestamp(),"exp":expires_at.timestamp()});
         let signed = tokio::time::timeout(
             PROVIDER_TIMEOUT,
@@ -466,7 +488,7 @@ impl V3Server {
         .map_err(|_| V3Error::Unavailable)?
         .map_err(|_| V3Error::Unavailable)?;
         sqlx::query("INSERT INTO auth_v3_challenges(id,product,operation,client_nonce,encryption_kid,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)")
-            .bind(id).bind(PRODUCT).bind(&input.operation).bind(&input.client_nonce).bind(encryption_kid).bind(now).bind(expires_at)
+            .bind(id).bind(&input.product).bind(&input.operation).bind(&input.client_nonce).bind(encryption_kid).bind(now).bind(expires_at)
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(signed)
@@ -492,7 +514,7 @@ impl V3Server {
         let payload = unverified_payload(&inner)?;
         let request: OperationInput =
             serde_json::from_value(payload.clone()).map_err(|_| V3Error::Invalid)?;
-        request.validate(path)?;
+        request.validate(path, self.provider.product_scope())?;
         let hash = Sha256::digest(inner.as_bytes()).to_vec();
 
         // Only public identities used to select the verification key are read
@@ -549,6 +571,7 @@ impl V3Server {
                     .bind(&self.pepper_version)
                     .bind(&signing_thumbprint)
                     .bind(encryption_thumbprint)
+                    .bind(&request.product)
                     .fetch_all(&mut *tx)
                     .await?
             } else {
@@ -623,7 +646,7 @@ impl V3Server {
         .ok_or(V3Error::Invalid)?;
         if challenge.operation != request.operation
             || challenge.client_nonce != request.client_nonce
-            || challenge.product != PRODUCT
+            || challenge.product != request.product
             || challenge.encryption_kid != encryption_kid
             || challenge.expires_at <= now
             || challenge.consumed_request.is_some()
@@ -662,7 +685,8 @@ impl V3Server {
             if existing.revoked_at.is_some() {
                 denial = Some("installation_revoked");
             }
-            if existing.signing_thumbprint != signing_thumbprint
+            if existing.product != request.product
+                || existing.signing_thumbprint != signing_thumbprint
                 || existing.encryption_thumbprint != encryption_thumbprint
             {
                 denial = Some("binding_mismatch");
@@ -708,7 +732,7 @@ impl V3Server {
             let expires_at = now + chrono::Duration::seconds(60);
             (
                 DENIAL_TYPE,
-                json!({"v":3,"iss":"koentji","aud":PRODUCT,"product":PRODUCT,"operation":request.operation,
+                json!({"v":3,"iss":"koentji","aud":request.product,"product":request.product,"operation":request.operation,
                 "request_id":request.request_id,"client_nonce":request.client_nonce,"challenge_id":request.challenge_id,
                 "installation_id":installation_id,"authorization_epoch":epoch,"reason":reason,"iat":now.timestamp(),"exp":expires_at.timestamp()}),
                 401,
@@ -719,10 +743,10 @@ impl V3Server {
             if installation.is_none() {
                 sqlx::query("INSERT INTO auth_v3_license_state(license_id,public_id,credential_verifier,verifier_version,protocol_floor) VALUES($1,$2,$3,$4,1) ON CONFLICT(license_id) DO NOTHING")
                     .bind(license.id).bind(&public_id).bind(self.verifier(request.license_key.as_deref().ok_or(V3Error::Invalid)?)).bind(&self.pepper_version).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO auth_v3_installations(id,license_id,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint) VALUES($1,$2,$3,$4,$5,$6)")
-                    .bind(&installation_id).bind(license.id).bind(signing).bind(&recipient).bind(&signing_thumbprint).bind(&encryption_thumbprint).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO auth_v3_installations(id,license_id,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint,product) VALUES($1,$2,$3,$4,$5,$6,$7)")
+                    .bind(&installation_id).bind(license.id).bind(signing).bind(&recipient).bind(&signing_thumbprint).bind(&encryption_thumbprint).bind(&request.product).execute(&mut *tx).await?;
             }
-            let receipt = json!({"v":3,"iss":"koentji","aud":PRODUCT,"product":PRODUCT,"operation":request.operation,
+            let receipt = json!({"v":3,"iss":"koentji","aud":request.product,"product":request.product,"operation":request.operation,
                 "request_id":request.request_id,"client_nonce":request.client_nonce,"challenge_id":request.challenge_id,
                 "license_id":public_id,"installation_id":installation_id,
                 "signing_key_thumbprint":signing_thumbprint,"encryption_key_thumbprint":encryption_thumbprint,
@@ -780,7 +804,7 @@ impl V3Server {
             .execute(&mut *tx)
             .await?;
         sqlx::query("INSERT INTO security_audit_log(event_type,aggregate_id,actor,actor_source,database_role,payload) VALUES('AuthV3Operation',$1,'installation','v3_proof',current_user,$2)")
-            .bind(license.id).bind(json!({"installation_id":installation_id,"request_id":request.request_id,"operation":request.operation,"outcome":outcome,"authorization_epoch":epoch}))
+            .bind(license.id).bind(json!({"installation_id":installation_id,"request_id":request.request_id,"product":request.product,"operation":request.operation,"outcome":outcome,"authorization_epoch":epoch}))
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(OperationResponse { status, envelope })
@@ -795,7 +819,7 @@ const LICENSE_BY_CREDENTIAL:&str="SELECT ak.id,ak.subscription,ak.expired_at,ak.
 const LICENSE_BY_REGISTERED_KEYS:&str="SELECT ak.id,ak.subscription,ak.expired_at,ak.deleted_at FROM authentication_keys ak
     WHERE (ak.key=$1 OR EXISTS(SELECT 1 FROM auth_v3_license_state s WHERE s.license_id=ak.id AND s.credential_verifier=$2 AND s.verifier_version=$3))
       AND EXISTS(SELECT 1 FROM auth_v3_installations i WHERE i.license_id=ak.id AND i.revoked_at IS NULL
-                 AND i.signing_thumbprint=$4 AND i.encryption_thumbprint=$5)
+                 AND i.signing_thumbprint=$4 AND i.encryption_thumbprint=$5 AND i.product=$6)
     ORDER BY ak.id LIMIT 2 FOR UPDATE OF ak";
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -803,8 +827,13 @@ const LICENSE_BY_REGISTERED_KEYS:&str="SELECT ak.id,ak.subscription,ak.expired_a
 struct ChallengeInput {
     #[schema(example = 3, minimum = 3, maximum = 3)]
     v: u8,
-    /// The product identifier is `retailplay-addon`.
-    #[schema(example = "retailplay-addon")]
+    /// Concrete add-on ID authorized by the signed manifest.
+    #[schema(
+        example = "store-addon",
+        min_length = 1,
+        max_length = 64,
+        pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    )]
     product: String,
     /// One of `activate`, `recover`, or `auth`.
     #[schema(example = "activate")]
@@ -836,9 +865,9 @@ struct OperationInput {
     encryption_jwk: Option<Value>,
 }
 impl OperationInput {
-    fn validate(&self, path: &str) -> Result<(), V3Error> {
+    fn validate(&self, path: &str, product_scope: &str) -> Result<(), V3Error> {
         if self.v != 3
-            || self.product != PRODUCT
+            || !product_allowed(product_scope, &self.product)
             || self.aud != "koentji"
             || self.method != "POST"
             || self.path != path
@@ -893,6 +922,7 @@ struct LicenseState {
 #[derive(sqlx::FromRow)]
 struct Installation {
     id: String,
+    product: String,
     license_id: i32,
     signing_jwk: Value,
     encryption_jwk: Value,
@@ -1114,22 +1144,23 @@ mod contract_tests {
                 let property = &model["properties"][key];
                 payload[key] = match property["enum"].get(0) {
                     Some(value) => value.clone(),
+                    None if key == "product" => property["example"].clone(),
                     None if property["$ref"].is_string() => json!({}),
                     None => json!(random_id()),
                 };
             }
             // This checks the DTO and operation rules before cryptographic verification.
             let request: OperationInput = serde_json::from_value(payload).unwrap();
-            request.validate(path).unwrap();
+            request.validate(path, ALL_PRODUCTS).unwrap();
         }
         let challenge = &schemas["ChallengeInput"]["properties"];
         let input: ChallengeInput = serde_json::from_value(json!({
-            "v": challenge["v"]["enum"][0], "product": challenge["product"]["enum"][0],
+            "v": challenge["v"]["enum"][0], "product": challenge["product"]["example"],
             "operation": challenge["operation"]["enum"][0], "client_nonce": random_id(),
         }))
         .unwrap();
         assert_eq!(input.v, 3);
-        assert_eq!(input.product, PRODUCT);
+        assert!(valid_product(&input.product));
         assert!(valid_operation(&input.operation));
         assert!(nonce(&input.client_nonce));
     }

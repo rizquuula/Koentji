@@ -204,7 +204,7 @@ fn LeaseGuide() -> impl IntoView {
                 " The pilot runs at "<a href="https://koentji.lorongdimensi.com/">"koentji.lorongdimensi.com"</a>
                 ". For self-hosted deployments, confirm that the operator has enabled v3."</p>
             <p>"The customer enters a license key on first use. After enrollment, the add-on renews access with its installation keys. Validation and recovery consume no business quota."</p>
-            <p>"The server currently accepts only "<code>"retailplay-addon"</code>". Each license row supports one active installation. Confirm the product and license mapping before integrating another add-on."</p>
+            <p>"Replace "<code>"retailplay-addon"</code>" in the examples with your add-on ID. Each license row supports one active installation. Switching add-ons requires an operator reset and fresh keys."</p>
             <p>"Ship the trusted root public key and minimum manifest epoch with your add-on. For the production pilot, use the "
                 <a href="https://github.com/rizquuula/Koentji/blob/main/docs/auth-v3-production-trust.json">"public trust bundle in the Koentji repository"</a>
                 ". Generate separate P-256 signing and encryption key pairs once per installation. Use protected persistent storage for both private keys."</p>
@@ -213,12 +213,12 @@ fn LeaseGuide() -> impl IntoView {
             <ol class="guide-flow">
                 <li>
                     <h3><code>"GET /v3/keys"</code></h3>
-                    <p>"Verify the manifest signature against the pinned root, then check its product, validity and epoch. Reject an epoch lower than the highest one already accepted. Cache the verified manifest and persist the highest epoch."</p>
+                    <p>"Verify the manifest signature against the pinned root, then check validity and epoch. The manifest product must match your add-on ID or be "<code>"*"</code>" for all add-ons. Reject an epoch lower than the highest one already accepted. Cache the verified manifest and persist the highest epoch."</p>
                     <p>"Refresh before "<code>"exp"</code>" and when a new server key ID appears. The deployment profile uses a 23-hour manifest lifetime from issuance. Downloading it again does not restart the clock."</p>
                 </li>
                 <li>
                     <h3><code>"POST /v3/challenge"</code></h3>
-                    <p>"Request a fresh challenge for each operation. Verify the signature, product, operation, nonce, and expiry before sending credentials. A challenge lasts at most 60 seconds."</p>
+                    <p>"Request a fresh challenge for each operation. Verify the signature, operation, nonce and expiry before sending credentials. On every signed challenge and result, both product and audience must match your exact add-on ID. A challenge lasts at most 60 seconds."</p>
                     <div class="guide-sample">
                         <div class="guide-bar">"Activation challenge"<code>"application/json"</code></div>
                         <pre tabindex="0" aria-label="Activation challenge request"><code>{CHALLENGE}</code></pre>

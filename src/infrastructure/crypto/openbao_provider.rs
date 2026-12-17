@@ -691,6 +691,9 @@ impl V3KeyProvider for OpenBaoProvider {
     fn manifest(&self) -> String {
         self.config.manifest.clone()
     }
+    fn product_scope(&self) -> &str {
+        &self.manifest.product
+    }
     fn encryption_kid(&self) -> String {
         self.config.current_encryption_kid.clone()
     }

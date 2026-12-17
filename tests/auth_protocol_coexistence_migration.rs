@@ -74,7 +74,8 @@ async fn upgrade_preserves_enrollment_and_replay_state_while_enabling_all_protoc
     let mut expected_state = snapshot(&pool, "auth_v3_license_state").await;
     assert_eq!(expected_state["protocol_floor"], 3);
     expected_state["protocol_floor"] = json!(1);
-    let installation = snapshot(&pool, "auth_v3_installations").await;
+    let mut installation = snapshot(&pool, "auth_v3_installations").await;
+    installation["product"] = json!("retailplay-addon");
     let result = snapshot(&pool, "auth_v3_results").await;
     let challenge = snapshot(&pool, "auth_v3_challenges").await;
 

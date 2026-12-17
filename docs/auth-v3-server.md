@@ -33,6 +33,43 @@ uninterrupted legacy latency during contended DDL. The infra rollout runbook
 prepares database-backed readiness, startup allowance, shutdown grace and tested
 backup/rollback operations.
 
+## Add-on IDs and rollout
+
+The root-signed manifest from `GET /v3/keys` authorizes either one exact
+`product` or `"product": "*"` for all valid add-on IDs. The disposable trial
+generator uses `*`. Existing manifests keep their original scope. Both the
+file and OpenBao providers enforce the signed scope on challenges and
+operations, including retries.
+
+Use a stable, case-sensitive ID of 1–64 ASCII characters. Start with a letter
+or digit and use only letters, digits, dots, underscores and hyphens. Replace
+`retailplay-addon` in the examples with that ID. The wildcard is valid only
+in the manifest. The signed request audience stays `koentji`. Check that
+`product` and `aud` on each signed challenge, receipt, lease and denial equal
+the expected concrete ID.
+
+Under an all-add-on manifest, any eligible unbound row can enroll for any
+valid add-on. The product ID identifies the installation. It grants no
+extra subscription features. A row has one active installation across all
+add-ons. Changing the ID on an active installation fails even with the
+original keys. To switch add-ons, reset the installation and enroll with
+fresh keys. An explicit operator device reassignment also retires the
+installation. A first legacy device claim preserves it.
+
+1. Apply [migration 012](../migrations/012_auth_v3_installation_product.sql)
+   with the migration runner before upgrading the separate v3 service. It
+   assigns the pilot ID to existing installations and supports older pilot
+   writers during the rollout. New writers always supply the verified ID.
+   The dedicated service checks for the column before promoting a snapshot.
+2. Upgrade all v3 replicas and verify clients can interpret a signed wildcard.
+   Keep the main app's v3 provider disabled. Avoid changing the pilot scope
+   until all affected clients can verify the new manifest.
+3. To accept all add-ons, set `product` to `"*"` in the manifest claims,
+   sign at a higher epoch and preserve that scope during renewal. Confirm the
+   projected manifest and a synthetic enrollment on each target environment.
+   If rollback requires older binaries, stop v3 issuance first. They cannot
+   enforce the product binding. Preserve installation and replay state.
+
 ## HTTP contract
 
 | Route | Request | Successful response |
@@ -97,7 +134,7 @@ Recovery uses `/v3/activate`, `operation: "recover"`, a fresh challenge, the ori
 
 If a pending activation retry or recovery still carries `legacy_device: "-"`
 after the first legacy call has bound a real device, lookup may resolve only a
-unique existing active enrollment using the valid credential and both original
+unique existing active enrollment using the same product, valid credential and both original
 registered key thumbprints. That compatibility lookup cannot create another
 slot or replace keys. Other explicit real-device mappings retain their normal
 exact matching behavior.
@@ -155,7 +192,7 @@ The trial uses the connection peer IP and never trusts arbitrary forwarding head
 
 `tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; no v3 business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. See the validation record for the completed coexistence checks and the revision used for each packaged-image run.
 
-The trial profile currently fixes the product and audience to `retailplay-addon`. Define explicit product identifiers and capability mapping before migrating other addons.
+Verify the subscription-to-capability mapping for each add-on before migration. Test that another product cannot renew or recover the installation.
 
 The test fixture generates private root/online/client keys only in test memory. Runtime pods must never carry the offline root private key. Production still requires a reviewed key provider and lifecycle, independent crypto review, verified ingress and admin MFA/origin protection, operational reset authorization, CNPG durability/failover and restore fencing, key rotation/recovery drills, load tests, and real addon verification with protected storage and conservative monotonic deadlines. An old database restore must keep v3 issuance disabled until epochs, revocations, and replay state are reconciled against an independent recovery source.
 

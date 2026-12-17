@@ -280,6 +280,10 @@ mod server {
                 self.0.to_owned()
             }
 
+            fn product_scope(&self) -> &str {
+                unreachable!()
+            }
+
             fn encryption_kid(&self) -> String {
                 unreachable!()
             }

@@ -70,7 +70,11 @@ pub fn schemas() -> Value {
             json!({
                 "v": version(),
                 "iss": issuer(),
-                "product": product(),
+                "product": {
+                    "type": "string", "minLength": 1, "maxLength": 64,
+                    "pattern": "^([*]|[A-Za-z0-9][A-Za-z0-9._-]{0,63})$",
+                    "description": "One exact add-on ID or * for all valid add-on IDs. Only the signed manifest can use *."
+                },
                 "epoch": positive_integer("Monotonic manifest version. Clients enforce their configured or retained minimum epoch."),
                 "iat": timestamp("Start of manifest validity, inclusive."),
                 "exp": timestamp("End of manifest validity, exclusive. It follows iat by at most 86,400 seconds."),
@@ -212,7 +216,12 @@ fn string_enum(description: &str, values: &[&str]) -> Value {
 }
 
 fn product() -> Value {
-    string_enum("Licensed product.", &["retailplay-addon"])
+    json!({
+        "type": "string", "minLength": 1, "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "example": "store-addon",
+        "description": "Case-sensitive add-on ID. Use the same ID for the challenge and every operation on this installation.",
+    })
 }
 
 fn issuer() -> Value {
@@ -220,7 +229,9 @@ fn issuer() -> Value {
 }
 
 fn response_audience() -> Value {
-    string_enum("Intended client product.", &["retailplay-addon"])
+    let mut audience = product();
+    audience["description"] = json!("Must equal the exact add-on ID in the request.");
+    audience
 }
 
 fn operation(operations: &[&str]) -> Value {

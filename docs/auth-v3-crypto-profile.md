@@ -165,10 +165,16 @@ From the workspace root:
 cd tests/interop/auth_v3
 KOENTJI_V3_TEST_URL=http://127.0.0.1:3000 \
 KOENTJI_V3_TEST_TRUST=../../../.plans/auth-v3-trial.json.trust.json \
+KOENTJI_V3_TEST_PRODUCT=store-addon \
 KOENTJI_V3_TEST_LICENSE=klab_synthetic_interop_fixture \
 KOENTJI_V3_TEST_DEVICE=synthetic-interop-device \
 go run . live
 ```
+
+`KOENTJI_V3_TEST_PRODUCT` defaults to `retailplay-addon`. Use a concrete ID
+even if the verified manifest authorizes all add-ons with `*`. The client
+checks the exact ID in each signed challenge, enrollment and lease.
+[Product scope and rollout](auth-v3-server.md#add-on-ids-and-rollout)
 
 `KOENTJI_V3_TEST_URL` defaults to `http://127.0.0.1:3000`. Plain HTTP requires
 both a loopback hostname/address and an actual loopback connection; HTTPS uses

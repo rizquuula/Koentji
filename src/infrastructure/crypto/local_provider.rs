@@ -16,8 +16,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::auth_v3::{
-    ProviderError, V3Error, V3KeyProvider, V3RuntimeBinding, V3Server, CHALLENGE_TYPE,
-    MANIFEST_TYPE, PRODUCT, REQUEST_ENVELOPE_TYPE, RESPONSE_ENVELOPE_TYPE,
+    valid_product, ProviderError, V3Error, V3KeyProvider, V3RuntimeBinding, V3Server, ALL_PRODUCTS,
+    CHALLENGE_TYPE, MANIFEST_TYPE, REQUEST_ENVELOPE_TYPE, RESPONSE_ENVELOPE_TYPE,
 };
 use crate::infrastructure::crypto::{self, CryptoError};
 
@@ -80,7 +80,7 @@ pub fn validate_manifest(
     let now = Utc::now().timestamp();
     if manifest.v != 3
         || manifest.iss != "koentji"
-        || manifest.product != PRODUCT
+        || (manifest.product != ALL_PRODUCTS && !valid_product(&manifest.product))
         || manifest.epoch < 1
         || minimum_epoch < 1
         || manifest.epoch < minimum_epoch
@@ -127,6 +127,7 @@ pub fn validate_manifest(
 
 pub struct ExperimentalFileProvider {
     manifest_token: String,
+    product_scope: String,
     manifest_epoch: i64,
     root_thumbprint: String,
     manifest_iat: i64,
@@ -206,6 +207,7 @@ impl ExperimentalFileProvider {
         Ok((
             Self {
                 manifest_token: config.manifest,
+                product_scope: manifest.product,
                 manifest_epoch: manifest.epoch,
                 root_thumbprint: crypto::thumbprint(&config.root_public_jwk)?,
                 manifest_iat: manifest.iat,
@@ -306,6 +308,9 @@ pub(crate) fn private_key(value: &Value) -> Result<Jwk, CryptoError> {
 impl V3KeyProvider for ExperimentalFileProvider {
     fn manifest(&self) -> String {
         self.manifest_token.clone()
+    }
+    fn product_scope(&self) -> &str {
+        &self.product_scope
     }
     fn encryption_kid(&self) -> String {
         self.current_encryption_kid.clone()
@@ -440,7 +445,7 @@ pub fn generate_trial_config(now: i64, epoch: i64) -> Result<(TrialConfig, Value
     let manifest = Manifest {
         v: 3,
         iss: "koentji".into(),
-        product: PRODUCT.into(),
+        product: ALL_PRODUCTS.into(),
         epoch,
         iat: starts_at,
         exp: expires_at,
