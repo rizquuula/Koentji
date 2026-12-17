@@ -68,17 +68,32 @@ async fn upgrade_preserves_enrollment_and_replay_state_while_enabling_all_protoc
     sqlx::query("INSERT INTO auth_v3_results(license_id,request_id,payload_hash,operation,response,http_status,issued_at,expires_at,retain_until) VALUES($1,$2,$3,'auth',$4,200,now(),now()+interval '5 minutes',now()+interval '10 minutes')")
         .bind(license).bind(&request_id).bind(vec![6u8;32]).bind(fixture["jwe"].as_str().unwrap())
         .execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO auth_v3_challenges(id,product,operation,client_nonce,encryption_kid,created_at,expires_at,consumed_request) VALUES($1,'retailplay-addon','auth',$2,'test-enc',now(),now()+interval '60 seconds',$3)")
+    sqlx::query("INSERT INTO auth_v3_challenges(id,product,operation,client_nonce,encryption_kid,created_at,expires_at,consumed_request) VALUES($1,'example-addon','auth',$2,'test-enc',now(),now()+interval '60 seconds',$3)")
         .bind(&challenge_id).bind(URL_SAFE_NO_PAD.encode([7u8;32])).bind(&request_id)
         .execute(&pool).await.unwrap();
     let mut expected_state = snapshot(&pool, "auth_v3_license_state").await;
     assert_eq!(expected_state["protocol_floor"], 3);
     expected_state["protocol_floor"] = json!(1);
     let mut installation = snapshot(&pool, "auth_v3_installations").await;
-    installation["product"] = json!("retailplay-addon");
+    installation["product"] = json!("example-addon");
     let result = snapshot(&pool, "auth_v3_results").await;
     let challenge = snapshot(&pool, "auth_v3_challenges").await;
 
+    // Never guess the historical product or accept a wildcard on upgrade.
+    assert!(koentji::db::try_run_migrations(&pool).await.is_err());
+    let options = (*pool.connect_options()).clone();
+    pool.close().await;
+    let invalid = PgPoolOptions::new()
+        .connect_with(options.clone().options([("koentji.legacy_product", "*")]))
+        .await
+        .unwrap();
+    assert!(koentji::db::try_run_migrations(&invalid).await.is_err());
+    invalid.close().await;
+    let pool = PgPoolOptions::new()
+        .max_connections(3)
+        .connect_with(options.options([("koentji.legacy_product", "example-addon")]))
+        .await
+        .unwrap();
     tokio::join!(
         koentji::db::run_migrations(&pool),
         koentji::db::run_migrations(&pool),
@@ -102,6 +117,10 @@ async fn upgrade_preserves_enrollment_and_replay_state_while_enabling_all_protoc
         .bind(new_license).bind(URL_SAFE_NO_PAD.encode([8u8;32])).bind(vec![9u8;32])
         .fetch_one(&pool).await.unwrap();
     assert_eq!(default_floor, 1);
+    let product: String = sqlx::query_scalar("INSERT INTO auth_v3_installations(id,license_id,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint) SELECT $1,$2,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint FROM auth_v3_installations WHERE id=$3 RETURNING product")
+        .bind(URL_SAFE_NO_PAD.encode([10u8; 32])).bind(new_license).bind(&installation_id)
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(product, "example-addon");
     assert!(
         sqlx::query("UPDATE auth_v3_license_state SET protocol_floor=3 WHERE license_id=$1")
             .bind(license)

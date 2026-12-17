@@ -4,7 +4,7 @@
 
 mod common;
 
-const PRODUCT: &str = "retailplay-addon";
+const PRODUCT: &str = "example-addon";
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},

@@ -3,8 +3,8 @@
 
 mod common;
 
-const PRODUCT: &str = "retailplay-addon";
-const OTHER_PRODUCT: &str = "Store_2.0-addon";
+const PRODUCT: &str = "example-addon";
+const OTHER_PRODUCT: &str = "Sample_2.0-addon";
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -1081,7 +1081,8 @@ async fn public_challenge_limits_are_shared_and_capacity_is_bounded() {
         .await
         .unwrap();
     sqlx::query("INSERT INTO auth_v3_challenges(id,product,operation,client_nonce,encryption_kid,created_at,expires_at)
-        SELECT 'capacity_'||n,'retailplay-addon','activate','fixture','server-enc',clock_timestamp(),clock_timestamp()+interval '59 seconds' FROM generate_series(1,10000) n")
+        SELECT 'capacity_'||n,$1,'activate','fixture','server-enc',clock_timestamp(),clock_timestamp()+interval '59 seconds' FROM generate_series(1,10000) n")
+        .bind(PRODUCT)
         .execute(&pool).await.unwrap();
     let (status, _) = request(
         Some(a),

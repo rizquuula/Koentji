@@ -177,14 +177,14 @@ fn KeyGuide(version: &'static str, language: RwSignal<&'static str>) -> impl Int
 
 const CHALLENGE: &str = r#"{
   "v": 3,
-  "product": "retailplay-addon",
+  "product": "example-addon",
   "operation": "activate",
   "client_nonce": "<32 random bytes as unpadded base64url>"
 }"#;
 
 const RENEWAL: &str = r#"{
   "v": 3,
-  "product": "retailplay-addon",
+  "product": "example-addon",
   "aud": "koentji",
   "operation": "auth",
   "method": "POST",
@@ -204,7 +204,7 @@ fn LeaseGuide() -> impl IntoView {
                 " The pilot runs at "<a href="https://koentji.lorongdimensi.com/">"koentji.lorongdimensi.com"</a>
                 ". For self-hosted deployments, confirm that the operator has enabled v3."</p>
             <p>"The customer enters a license key on first use. After enrollment, the add-on renews access with its installation keys. Validation and recovery consume no business quota."</p>
-            <p>"Replace "<code>"retailplay-addon"</code>" in the examples with your add-on ID. Each license row supports one active installation. Switching add-ons requires an operator reset and fresh keys."</p>
+            <p>"Replace "<code>"example-addon"</code>" in the examples with your add-on ID. Each license row supports one active installation. Switching add-ons requires an operator reset and fresh keys."</p>
             <p>"Ship the trusted root public key and minimum manifest epoch with your add-on. For the production pilot, use the "
                 <a href="https://github.com/rizquuula/Koentji/blob/main/docs/auth-v3-production-trust.json">"public trust bundle in the Koentji repository"</a>
                 ". Generate separate P-256 signing and encryption key pairs once per installation. Use protected persistent storage for both private keys."</p>

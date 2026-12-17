@@ -1,6 +1,6 @@
 # Integrate a Koentji v3 add-on
 
-Use this guide to enroll an installation, check its license online at startup, and enforce short leases while the add-on runs. Choose a stable, case-sensitive product ID for your add-on. Use 1–64 ASCII characters starting with a letter or digit, followed by letters, digits, dots, underscores or hyphens. Replace `retailplay-addon` in the example with your ID. Confirm the subscription-to-capability mapping before wiring protected features. Each existing license row supports one active v3 installation. Give independent test installations separate license rows.
+Use this guide to enroll an installation, check its license online at startup, and enforce short leases while the add-on runs. Choose a stable, case-sensitive product ID for your add-on. Use 1–64 ASCII characters starting with a letter or digit, followed by letters, digits, dots, underscores or hyphens. Replace `example-addon` in the example with your ID. Confirm the subscription-to-capability mapping before wiring protected features. Each existing license row supports one active v3 installation. Give independent test installations separate license rows.
 
 ## Choose an endpoint and pin its public root
 
@@ -32,7 +32,7 @@ For development and automated tests, use a disposable database, a fresh syntheti
 Use `Content-Type: application/json` for the challenge and `Accept: application/jose` for v3 calls. The example below starts renewal. Generate a fresh value for the placeholder.
 
 ```json
-{"v":3,"product":"retailplay-addon","operation":"auth","client_nonce":"<32 random bytes as unpadded base64url>"}
+{"v":3,"product":"example-addon","operation":"auth","client_nonce":"<32 random bytes as unpadded base64url>"}
 ```
 
 Refuse redirects and HTTP content encoding and bound bodies to 32 KiB. Use a maintained JOSE library with explicit algorithms and strict handling of claims, protected fields, duplicates, and canonical base64url. [Cryptographic wire profile](auth-v3-crypto-profile.md#wire-profile)

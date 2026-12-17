@@ -43,7 +43,7 @@ operations, including retries.
 
 Use a stable, case-sensitive ID of 1–64 ASCII characters. Start with a letter
 or digit and use only letters, digits, dots, underscores and hyphens. Replace
-`retailplay-addon` in the examples with that ID. The wildcard is valid only
+`example-addon` in the examples with that ID. The wildcard is valid only
 in the manifest. The signed request audience stays `koentji`. Check that
 `product` and `aud` on each signed challenge, receipt, lease and denial equal
 the expected concrete ID.
@@ -58,8 +58,13 @@ installation. A first legacy device claim preserves it.
 
 1. Apply [migration 012](../migrations/012_auth_v3_installation_product.sql)
    with the migration runner before upgrading the separate v3 service. It
-   assigns the pilot ID to existing installations and supports older pilot
-   writers during the rollout. New writers always supply the verified ID.
+   requires the original product on databases with a registered manifest or
+   previous installations. Verify the previous manifest against the pinned
+   root and pass its concrete ID as a PostgreSQL session option on the
+   migration connection, for example `options[koentji.legacy_product]=example-addon`
+   in the SQLx connection URL. Keep the real ID in private operator settings.
+   The migration assigns it to existing installations and older writers
+   during rollout. Fresh databases need no override. New writers always supply the verified ID.
    The dedicated service checks for the column before promoting a snapshot.
 2. Upgrade all v3 replicas and verify clients can interpret a signed wildcard.
    Keep the main app's v3 provider disabled. Avoid changing the pilot scope
@@ -86,7 +91,7 @@ A challenge request is:
 ```json
 {
   "v": 3,
-  "product": "retailplay-addon",
+  "product": "example-addon",
   "operation": "activate",
   "client_nonce": "<32 random bytes encoded as unpadded base64url>"
 }
@@ -99,7 +104,7 @@ An activation request's signed payload is:
 ```json
 {
   "v": 3,
-  "product": "retailplay-addon",
+  "product": "example-addon",
   "aud": "koentji",
   "operation": "activate",
   "method": "POST",

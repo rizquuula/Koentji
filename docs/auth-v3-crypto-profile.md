@@ -171,7 +171,7 @@ KOENTJI_V3_TEST_DEVICE=synthetic-interop-device \
 go run . live
 ```
 
-`KOENTJI_V3_TEST_PRODUCT` defaults to `retailplay-addon`. Use a concrete ID
+`KOENTJI_V3_TEST_PRODUCT` defaults to `example-addon`. Use a concrete ID
 even if the verified manifest authorizes all add-ons with `*`. The client
 checks the exact ID in each signed challenge, enrollment and lease.
 [Product scope and rollout](auth-v3-server.md#add-on-ids-and-rollout)

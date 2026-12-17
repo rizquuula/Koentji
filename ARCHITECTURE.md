@@ -97,7 +97,7 @@ back after a concurrent eviction.
 
 ## Auth v3 production pilot
 
-The `retailplay-addon` pilot is opt-in. Deploying the server does not enroll
+The production pilot is opt-in. Deploying the server does not enroll
 customers. Add-ons receive the [public trust bundle](docs/auth-v3-production-trust.json)
 through their own trusted release channel. They verify the manifest against
 that root and minimum epoch before disclosing a credential.

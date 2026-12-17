@@ -29,7 +29,7 @@ import (
 )
 
 const liveLimit = 32768
-const defaultLiveProduct = "retailplay-addon"
+const defaultLiveProduct = "example-addon"
 const manifestType = "koentji-v3-manifest+jws"
 const challengeType = "koentji-v3-challenge+jws"
 const activationType = "koentji-v3-activate+jws"

@@ -39,7 +39,7 @@
   }
 }</code></pre></div><p class="caption">Example: 1 unit consumed from 1,000. The response echoes the credential and operator fields.</p><div class="note"><strong>What the client receives</strong>A normal JSON result with the credential, device, optional operator fields, subscription expiry, and remaining quota. The body is not an independently signed v3-style lease.</div></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>POST /v3/auth</h3><small>Renew an enrolled installation</small></div><div class="code-block"><div class="code-head"><span>V3 request · decoded signed claims</span><button type="button" class="copy" data-copy="v3-request" aria-label="Copy V3 request · decoded signed claims">Copy</button></div><pre tabindex="0"><code id="v3-request" data-kind="json">{
   &quot;v&quot;: 3,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;aud&quot;: &quot;koentji&quot;,
   &quot;operation&quot;: &quot;auth&quot;,
   &quot;method&quot;: &quot;POST&quot;,
@@ -51,8 +51,8 @@
 }</code></pre></div><p class="caption">Signed by the installation key, then encrypted to the server. No raw credential or public JWKs in renewal.</p><div class="code-block"><div class="code-head"><span>V3 response · decoded verified lease</span><button type="button" class="copy" data-copy="v3-response" aria-label="Copy V3 response · decoded verified lease">Copy</button></div><pre tabindex="0"><code id="v3-response" data-kind="json">{
   &quot;v&quot;: 3,
   &quot;iss&quot;: &quot;koentji&quot;,
-  &quot;aud&quot;: &quot;retailplay-addon&quot;,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;example-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;operation&quot;: &quot;auth&quot;,
   &quot;request_id&quot;: &quot;scI9MlxCV8LsCM3sl1KrqKX-qCJM_M_EXwp4Jg3WHgM&quot;,
   &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;,
@@ -90,14 +90,14 @@ Cache-Control: no-store
 &lt;protected&gt;.&lt;wrapped-key&gt;.&lt;iv&gt;.&lt;ciphertext&gt;.&lt;tag&gt;</code></pre></div></div></div><div class="wire-flow" aria-label="V3 cryptographic envelope"><span class="node">JSON claims</span><span class="arrow" aria-hidden="true">→</span><span class="node">ES256-signed JWS</span><span class="arrow" aria-hidden="true">→</span><span class="node">JWE to recipient</span><p class="hint">JWS: 3 segments. JWE: 5 segments. JWE uses ECDH-ES+A256KW and A256GCM with separate P-256 signing and encryption keys.</p></div>
 <details><summary>Where does the fresh challenge come from?</summary><div class="detail-body"><p>First trust <code>GET /v3/keys</code> by verifying its manifest against the bundled root. Send this request to <code>POST /v3/challenge</code>. Verify the signed response, its operation, nonce, key ID, and validity before constructing the renewal.</p><div class="code-block"><div class="code-head"><span>Challenge request · application/json</span><button type="button" class="copy" data-copy="challenge-request" aria-label="Copy Challenge request · application/json">Copy</button></div><pre tabindex="0"><code id="challenge-request" data-kind="json">{
   &quot;v&quot;: 3,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;operation&quot;: &quot;auth&quot;,
   &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;
 }</code></pre></div><div class="code-block"><div class="code-head"><span>Challenge response · decoded verified JWS</span><button type="button" class="copy" data-copy="challenge-response" aria-label="Copy Challenge response · decoded verified JWS">Copy</button></div><pre tabindex="0"><code id="challenge-response" data-kind="json">{
   &quot;v&quot;: 3,
   &quot;iss&quot;: &quot;koentji&quot;,
-  &quot;aud&quot;: &quot;retailplay-addon&quot;,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;example-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;operation&quot;: &quot;auth&quot;,
   &quot;challenge_id&quot;: &quot;N5f_og99-kRkmrncn-bNDZn2xqUGQsZxejSHIf-u9kQ&quot;,
   &quot;client_nonce&quot;: &quot;fyTBaqM8SCT-Zdirbf0B4UGJh64q7_eN9IV1jmF773M&quot;,
@@ -115,7 +115,7 @@ Cache-Control: no-store
 }</code></pre></div><p class="caption">Assumes an existing, eligible key row bound to this device.</p><div class="note"><strong>No separate installation-key enrollment</strong>The server checks the supplied credential and device. An unclaimed sentinel row can adopt its first real device; the endpoint still returns the ordinary legacy JSON envelope.</div><ol class="step-list"><li><div><strong>Receive the operator-issued key</strong><p>The addon keeps the credential and device information required by the existing integration.</p></div></li><li><div><strong>POST /v2/auth</strong><p>Submit the key and device, plus the business quota units to consume.</p></div></li><li><div><strong>Handle the existing JSON result</strong><p>Success is HTTP 200 with status/data. Existing error envelopes and quota behavior remain intact.</p></div></li></ol></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>Bootstrap, challenge, activate</h3></div><ol class="step-list"><li><div><strong>GET /v3/keys</strong><p>Verify the root-signed manifest using bundled trust, minimum epoch, key roles, and active periods.</p></div></li><li><div><strong>POST /v3/challenge</strong><p>Use operation activate and a fresh client_nonce. Verify the signed challenge before disclosing the credential.</p></div></li><li><div><strong>POST /v3/activate</strong><p>Sign with the installation signing key, then encrypt to the server key selected by the verified challenge.</p></div></li><li><div><strong>Verify and keep the enrollment</strong><p>Validate the encrypted/signed receipt and nested first lease. Protect the private keys and store the returned opaque identity.</p></div></li></ol></article></div>
 <div class="columns"><div class="column v3"><div class="code-block"><div class="code-head"><span>Activation · decoded signed claims</span><button type="button" class="copy" data-copy="activation-request" aria-label="Copy Activation · decoded signed claims">Copy</button></div><pre tabindex="0"><code id="activation-request" data-kind="json">{
   &quot;v&quot;: 3,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;aud&quot;: &quot;koentji&quot;,
   &quot;operation&quot;: &quot;activate&quot;,
   &quot;method&quot;: &quot;POST&quot;,
@@ -140,8 +140,8 @@ Cache-Control: no-store
 }</code></pre></div><p class="caption">The two public keys are distinct test-fixture examples. Generate new installation key pairs; keep private keys protected.</p></div><div class="column v3"><div class="code-block"><div class="code-head"><span>Activation · decoded enrollment and first lease</span><button type="button" class="copy" data-copy="activation-response" aria-label="Copy Activation · decoded enrollment and first lease">Copy</button></div><pre tabindex="0"><code id="activation-response" data-kind="json">{
   &quot;v&quot;: 3,
   &quot;iss&quot;: &quot;koentji&quot;,
-  &quot;aud&quot;: &quot;retailplay-addon&quot;,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;example-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;operation&quot;: &quot;activate&quot;,
   &quot;request_id&quot;: &quot;fBBILhyUiolwTsLwEWv8TuMdMqlGdZdABhYNo4ukdQY&quot;,
   &quot;client_nonce&quot;: &quot;tsHvOoliEZZ8I8aML7S9xbkNDTJVgV9jSSVqD0NMDBw&quot;,
@@ -156,8 +156,8 @@ Cache-Control: no-store
   &quot;lease&quot;: {
     &quot;v&quot;: 3,
     &quot;iss&quot;: &quot;koentji&quot;,
-    &quot;aud&quot;: &quot;retailplay-addon&quot;,
-    &quot;product&quot;: &quot;retailplay-addon&quot;,
+    &quot;aud&quot;: &quot;example-addon&quot;,
+    &quot;product&quot;: &quot;example-addon&quot;,
     &quot;operation&quot;: &quot;activate&quot;,
     &quot;request_id&quot;: &quot;fBBILhyUiolwTsLwEWv8TuMdMqlGdZdABhYNo4ukdQY&quot;,
     &quot;client_nonce&quot;: &quot;tsHvOoliEZZ8I8aML7S9xbkNDTJVgV9jSSVqD0NMDBw&quot;,
@@ -190,8 +190,8 @@ Cache-Control: no-store
 }</code></pre></div><p class="caption">The real error.id remains localized. Its value is an explicit placeholder here so this reference stays in English.</p><div class="note"><strong>Existing HTTP behavior</strong>Invalid, revoked, or expired credentials return 401. Exhausted business quota returns 429. Repeating a successful legacy request can consume quota again; there is no v3 request-ID result replay in this endpoint.</div></article><article class="column v3"><div class="column-label"><span class="version">V3</span><h3>Signed + encrypted policy denial</h3></div><div class="code-block"><div class="code-head"><span>V3 revoked response · decoded verified denial</span><button type="button" class="copy" data-copy="v3-denial" aria-label="Copy V3 revoked response · decoded verified denial">Copy</button></div><pre tabindex="0"><code id="v3-denial" data-kind="json">{
   &quot;v&quot;: 3,
   &quot;iss&quot;: &quot;koentji&quot;,
-  &quot;aud&quot;: &quot;retailplay-addon&quot;,
-  &quot;product&quot;: &quot;retailplay-addon&quot;,
+  &quot;aud&quot;: &quot;example-addon&quot;,
+  &quot;product&quot;: &quot;example-addon&quot;,
   &quot;operation&quot;: &quot;auth&quot;,
   &quot;request_id&quot;: &quot;O2HYtGXz33adPKPnEoJ7poCy_VpjAezHxJ0A8-2_4vc&quot;,
   &quot;client_nonce&quot;: &quot;TNm80XakYbFd9Q7qPgjJsunL01Nr1F5gR43XAaRXres&quot;,
@@ -206,7 +206,7 @@ Cache-Control: no-store
   &quot;error&quot;: &quot;V3 service unavailable.&quot;
 }</code></pre></div><p class="caption">This generic JSON error is not a signed licensing decision.</p><p class="caption">Malformed input, decryption/proof failures, and unknown identities can also produce generic errors. HTTP 429 in v3 is public-operation abuse limiting, not a debit to business quota. Keep only an already valid lease until its verified deadline; a network error never extends it.</p></div></div>
 </section>
-<section class="matrix-section" aria-labelledby="matrix-heading"><h2 id="matrix-heading">Behavior at a glance</h2><p>The examples use <code>retailplay-addon</code>. A signed manifest can authorize one add-on or all add-ons with <code>*</code>. Each installation binds to one add-on ID, which must match the product and audience in signed responses. Switching add-ons requires a reset and fresh keys.</p><div class="table-scroll" tabindex="0" aria-label="V2 and V3 behavior comparison"><table><thead><tr><th scope="col">Concern</th><th scope="col">V2 · /v2/auth</th><th scope="col">V3 · enrolled installation</th></tr></thead><tbody><tr><th scope="row">Credential exposure in app bodies</th><td>Credential in each auth request and successful JSON response.</td><td>Credential inside encrypted activation/recovery only; absent from renewal and leases.</td></tr><tr><th scope="row">Proof</th><td>Submitted credential and device binding.</td><td>Registered installation key signature plus verified one-use challenge on v3 requests.</td></tr><tr><th scope="row">Successful body</th><td>JSON status/data with operator fields, expiry, and quota.</td><td>Signed JWS inside recipient-encrypted JWE; opaque identity, epoch, and bounded lease.</td></tr><tr><th scope="row">Validity</th><td>valid_until represents subscription expiry; no independently signed short offline lease.</td><td>exp ≤ iat + 300 seconds, capped by subscription expiry. Fresh challenges last at most 60 seconds.</td></tr><tr><th scope="row">Business quota</th><td>Default usage 1; fractional usage supported. Zero/negative input becomes 1. Remaining is ceiled to an integer.</td><td>Activation, authorization, and recovery do not debit business quota. Business usage needs separate metering.</td></tr><tr><th scope="row">Entitlements</th><td>Subscription string or null.</td><td>Subscription plus features; currently a one-element list containing the subscription label, or an empty list. Product capability mapping remains addon work.</td></tr><tr><th scope="row">Retry effect</th><td>A repeat can debit quota again.</td><td>Exact signed-request retry returns the persisted original result and unchanged deadline while retained.</td></tr><tr><th scope="row">Compatibility</th><td>V1 and V2 share this legacy handler and remain available after v3 enrollment, subject to their normal checks.</td><td>The same eligible bound row supports every version. V3 still requires its own proof; a failed v3 call does not trigger automatic legacy fallback.</td></tr><tr><th scope="row">Operator controls</th><td>License-row revocation disables v1/v2; a v3-only installation reset does not.</td><td>Installation reset retires v3 identity. License-row revocation disables every protocol; previously issued leases keep their original expiry.</td></tr></tbody></table></div>
+<section class="matrix-section" aria-labelledby="matrix-heading"><h2 id="matrix-heading">Behavior at a glance</h2><p>The examples use <code>example-addon</code>. A signed manifest can authorize one add-on or all add-ons with <code>*</code>. Each installation binds to one add-on ID, which must match the product and audience in signed responses. Switching add-ons requires a reset and fresh keys.</p><div class="table-scroll" tabindex="0" aria-label="V2 and V3 behavior comparison"><table><thead><tr><th scope="col">Concern</th><th scope="col">V2 · /v2/auth</th><th scope="col">V3 · enrolled installation</th></tr></thead><tbody><tr><th scope="row">Credential exposure in app bodies</th><td>Credential in each auth request and successful JSON response.</td><td>Credential inside encrypted activation/recovery only; absent from renewal and leases.</td></tr><tr><th scope="row">Proof</th><td>Submitted credential and device binding.</td><td>Registered installation key signature plus verified one-use challenge on v3 requests.</td></tr><tr><th scope="row">Successful body</th><td>JSON status/data with operator fields, expiry, and quota.</td><td>Signed JWS inside recipient-encrypted JWE; opaque identity, epoch, and bounded lease.</td></tr><tr><th scope="row">Validity</th><td>valid_until represents subscription expiry; no independently signed short offline lease.</td><td>exp ≤ iat + 300 seconds, capped by subscription expiry. Fresh challenges last at most 60 seconds.</td></tr><tr><th scope="row">Business quota</th><td>Default usage 1; fractional usage supported. Zero/negative input becomes 1. Remaining is ceiled to an integer.</td><td>Activation, authorization, and recovery do not debit business quota. Business usage needs separate metering.</td></tr><tr><th scope="row">Entitlements</th><td>Subscription string or null.</td><td>Subscription plus features; currently a one-element list containing the subscription label, or an empty list. Product capability mapping remains addon work.</td></tr><tr><th scope="row">Retry effect</th><td>A repeat can debit quota again.</td><td>Exact signed-request retry returns the persisted original result and unchanged deadline while retained.</td></tr><tr><th scope="row">Compatibility</th><td>V1 and V2 share this legacy handler and remain available after v3 enrollment, subject to their normal checks.</td><td>The same eligible bound row supports every version. V3 still requires its own proof; a failed v3 call does not trigger automatic legacy fallback.</td></tr><tr><th scope="row">Operator controls</th><td>License-row revocation disables v1/v2; a v3-only installation reset does not.</td><td>Installation reset retires v3 identity. License-row revocation disables every protocol; previously issued leases keep their original expiry.</td></tr></tbody></table></div>
 <div class="checklist"><article><h3>Addon work still to implement</h3><ul><li>Generate and protect distinct installation private keys.</li><li>Bundle root trust and verify all response layers and claims.</li><li>Renew before the conservative monotonic lease deadline; stop relying on an expired lease.</li><li>Keep exact pending request bytes for safe recovery from an uncertain response.</li></ul></article><article><h3>Current server-trial boundary</h3><ul><li>V3 requires explicit provider configuration; it returns 503 when disabled.</li><li>The supplied file provider uses experimental software keys and is refused in the production cookie posture.</li><li>The current implementation is server-side. It does not supply an addon renewal scheduler or production KMS.</li><li>These examples contain no live credential, private key, or valid signed token.</li></ul></article></div></section>
 <div class="note warning"><strong>Upgrade ordering for initial legacy claims</strong>After migration 010 enables coexistence, an old pod without the new first-claim marker can still retire a v3 installation when it handles an initial legacy sentinel claim. Use a coordinated upgrade/maintenance window or a separately reviewed safe staged rollout before relying on first-claim preservation. This worktree change has not deployed to production or migrated a live database.</div>
 </main>
