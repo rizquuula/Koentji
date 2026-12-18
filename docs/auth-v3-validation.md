@@ -14,6 +14,31 @@ same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
 
+## Saved key visibility on 18 December 2026
+
+[Koentji v0.8.0](https://github.com/rizquuula/Koentji/releases/tag/v0.8.0)
+upgraded only the web Deployment to `7b16b7239419`. The dedicated v3
+issuer stayed on `ed8a154f32f5`. The [tagged tests](https://github.com/rizquuula/Koentji/actions/runs/50301265786)
+passed, including preference isolation and Rust-to-Go interoperability.
+The [release](https://github.com/rizquuula/Koentji/actions/runs/50301260639)
+and Docker build passed. The [audit](https://github.com/rizquuula/Koentji/actions/runs/50301270481)
+still flagged the Windows advisory RUSTSEC-2026-0443 for actix-files.
+The dependency versions stayed unchanged.
+
+On a fresh isolated restore, migration 014 preserved licenses, installations
+and the registry. The v0.8.0 image rejected an unauthenticated preference
+write and passed repeated saves, status overrides, quota and device reset
+checks. The v0.7.0 rollback image retained the saved preference. In a
+separate browser fixture, Hide revoked persisted through reload, returned
+to page one and left expired keys visible. The dropdown labels fit at 375 px.
+
+All six steady replicas were ready with zero restarts. Public browser assets
+matched the tested image byte for byte. All 84 IPv4 rollout probes and final
+IPv4 and IPv6 probes passed. Synthetic production checks verified v1/v2/v3
+version tracking, shared quota, exact replay and denials before and after
+switching back to the permanent web replicas. All test credentials were
+retired. Signed epoch 10 matched every issuer, the registry and public HTTPS.
+
 ## API key badges on 18 December 2026
 
 [Koentji v0.7.0](https://github.com/rizquuula/Koentji/releases/tag/v0.7.0)

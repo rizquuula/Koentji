@@ -22,7 +22,7 @@ koentji.lorongdimensi.com
 
 | Workload | Deployed source | Responsibility | SQLx pool limit per pod |
 | --- | --- | --- | --- |
-| [`koentji`](src/main.rs) | `v0.7.0` at `ed8a154f32f5` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
+| [`koentji`](src/main.rs) | `v0.8.0` at `7b16b7239419` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
 | [`koentji-v3`](src/bin/koentji-v3.rs) | `auth-v3-ed8a154f32f5` | Manifest, challenges, activation, recovery and lease renewal | 3 |
 
 Each Deployment targets one replica per node in steady state and rolls with
