@@ -14,7 +14,41 @@ same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
 
-## Production release on 18 December 2026
+## API key badges on 18 December 2026
+
+[Koentji v0.7.0](https://github.com/rizquuula/Koentji/releases/tag/v0.7.0)
+and the independent issuer were built from `ed8a154f32f5`. The
+[test workflow](https://github.com/rizquuula/Koentji/actions/runs/50295131325)
+passed 363 Rust tests and Rust-to-Go interoperability. The
+[release](https://github.com/rizquuula/Koentji/actions/runs/50295126406)
+and Docker build passed. The [audit](https://github.com/rizquuula/Koentji/actions/runs/50295137048)
+still flagged the Windows advisory RUSTSEC-2026-0443 for actix-files 0.6.10.
+Only the application version changed in the lockfile.
+
+A fresh managed backup restored into isolated PostgreSQL 18. Migration 013
+left existing keys, installations and the registry unchanged. Both v0.7.0
+and v0.6.0 passed administrator session, quota and device checks on the
+expanded schema. Reset Device preserved the version and balance. A browser
+using the release image and synthetic rows verified the inline badges and
+both fallback labels in light and dark themes.
+
+Production applied 013 before either rollout. A synthetic request on the old
+issuer failed in transport before enrollment. The repeat passed on schema
+013. Both temporary and permanent v0.7.0 replicas passed the same public
+exercise. The recorded version followed v1, v2, first v3 enrollment, v2,
+fresh v3 renewal and v1. The shared balance went from five to zero. Exact
+replay and denied requests preserved the last version and balance. All
+synthetic credentials and enrollments were retired.
+
+Each deployment had three ready endpoints on A/D/E with zero restarts.
+Epoch 10 matched the signed public response, registry and each issuer.
+Four of 160 public probes timed out. Direct replica checks passed and
+ingress metrics showed no increase in 5xx responses. A separate version
+check passed 15 of 15 times over IPv4 and 14 of 15 over IPv6 from the
+release host. All 24 final probes across both address families passed.
+The cause of the intermittent timeouts remains unconfirmed.
+
+## Device controls and shared quota on 18 December 2026
 
 [Koentji v0.6.0](https://github.com/rizquuula/Koentji/releases/tag/v0.6.0)
 and the independent v3 issuer were built from `2823f2dba898`. Each verified

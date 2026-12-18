@@ -7,7 +7,7 @@ The workspace crate is `koentji`.
 It runs on the RKE2 cluster in namespace `koentji` with 3 replicas, one pod per node.
 PostgreSQL runs on CloudNativePG in the `database` namespace (`main` cluster, service `main-rw`).
 
-The main Deployment runs `v0.6.0` at source `2823f2dba898` for v1/v2 and the redesigned UI.
+The main Deployment runs `v0.7.0` at source `ed8a154f32f5` for v1/v2 and the redesigned UI.
 Keep its `AUTH_V3_PROVIDER=disabled` and `AUTH_V3_ISSUANCE_ENABLED=false`.
 Since 14 December 2026 only the separate `koentji-v3` Deployment issues v3.
 Build that binary from a clean source tree with `Dockerfile.v3` for Linux amd64.
@@ -53,16 +53,17 @@ Do not deploy the legacy app to change v3. See `docs/auth-v3-validation.md`.
   Namespace pull Secret `ghcr-regcred` is required by both the app Deployment
   and backup CronJob; preserve their `imagePullSecrets` references. Node registry
   configuration alone did not establish private-pull access on every node.
-  The deployed `v0.6.0` Linux/amd64 child is
+  The deployed `v0.7.0` Linux/amd64 child is
+  `sha256:706dbc8f9fbfefd22bb8cfd33ddc4ff0dcad720ab0f3f097327afca921a0ff46`.
+  The separate `auth-v3-ed8a154f32f5` child is
+  `sha256:14cab0aeffc9491e6e28d3df0f356dc94a599e402dc27c036841249c6367c4d7`.
+  The tested `v0.6.0` UI and v1/v2 rollback child is
   `sha256:5b7b4e06ce2f60ae05a7272c42b82b6a7508da0361beb40623bcef9d61c9e0ef`.
-  The separate `auth-v3-2823f2dba898` child is
+  The prior `auth-v3-2823f2dba898` child is
   `sha256:0e48cec60dcc46bc07890e934395e989d2520ab9e1b2ca3f5a8e08c0817dc193`.
-  The tested `v0.5.0` UI and v1/v2 rollback child is
-  `sha256:5fcbb058fdf595f076ab3e951f6caa72c9858c04f71291e204e943f9177c9327`.
-  The prior `auth-v3-5b4d36f3bdd0` child is
-  `sha256:4ad9625f7bb9dd28ecf1cf533458765e33f2b28354ca90cce1d1585c35ff3406`.
-  Rolling back that backend stops new v3 charges and preserves committed debits.
-  Preserve migration 012 and the current signed manifest during rollback.
+  Apply migration 013 before starting either v0.7.0 workload. The prior images
+  still charge quota and leave the recorded API version unchanged.
+  Preserve migration 013 and the current signed manifest during rollback.
 - docker: the image runs anywhere with Docker.
   Run `docker login ghcr.io` (account `rizquuula`), then
   `docker pull ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji:<tag>`.
