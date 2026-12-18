@@ -1,6 +1,6 @@
 # Auth v3 validation and deployment record
 
-Validation record updated on 17 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
+Validation record updated on 18 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
 Server implementation baseline before dependency remediation: `1ea6b76`.
 Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
 `/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
@@ -13,6 +13,34 @@ earlier milestone. The policy updated on 3 December 2026 keeps the
 same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
+
+## Production release on 18 December 2026
+
+[Koentji v0.6.0](https://github.com/rizquuula/Koentji/releases/tag/v0.6.0)
+and the independent v3 issuer were built from `2823f2dba898`. Each verified
+Linux amd64 image ran on A/D/E with three ready endpoints and zero restarts.
+Only the dedicated issuer serves v3. Signed manifest epoch 10 matched the
+database, all replicas and public HTTPS. The release kept migration 012.
+
+A fresh backup restored in isolated PostgreSQL 18.7. The v0.6.0 and v0.5.0
+images passed admin session, first claim, quota and wrong-device checks.
+On v0.6.0 the admin list exposed a synthetic installation ID. Reset Device
+cleared both bindings, preserved quota and recorded one audit event.
+The public website served the matching browser assets and updated API guide.
+
+A temporary track kept the v3 versions separate during the switch. Production
+checks with synthetic licenses confirmed one unit per successful renewal,
+byte-identical replay, HTTP 429 at zero, signed binding denial and shared
+v1/v2 usage. All test licenses and installations were retired. One health
+probe timed out before the web switch. Later probes passed and ingress
+metrics showed no increase in server errors.
+
+The [test suite](https://github.com/rizquuula/Koentji/actions/runs/50291734253)
+and [release](https://github.com/rizquuula/Koentji/actions/runs/50291730077)
+passed. The [lint workflow](https://github.com/rizquuula/Koentji/actions/runs/50291741150)
+passed its Docker build and failed its dependency audit on the retained
+Windows advisory RUSTSEC-2026-0443 for actix-files 0.6.10. Dependencies
+were unchanged from v0.5.0.
 
 The releases recorded below predate [shared renewal quota](auth-v3-server.md#renewal-quota). Their unchanged v3 balances describe those builds.
 

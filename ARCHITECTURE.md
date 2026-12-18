@@ -8,7 +8,7 @@ schema or revocation policy needs verification across all three API versions.
 
 ## Production topology
 
-As of 17 December 2026, Traefik selects the backend by path in the RKE2
+As of 18 December 2026, Traefik selects the backend by path in the RKE2
 `koentji` namespace. The more specific `/v3` prefix takes precedence over `/`.
 
 ```text
@@ -22,8 +22,8 @@ koentji.lorongdimensi.com
 
 | Workload | Deployed source | Responsibility | SQLx pool limit per pod |
 | --- | --- | --- | --- |
-| [`koentji`](src/main.rs) | `v0.5.0` at `5b4d36f3bdd0` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
-| [`koentji-v3`](src/bin/koentji-v3.rs) | `auth-v3-5b4d36f3bdd0` | Manifest, challenges, activation, recovery and lease renewal | 3 |
+| [`koentji`](src/main.rs) | `v0.6.0` at `2823f2dba898` | Public pages, admin UI, Leptos server functions, v1/v2, API docs and migrations | 20 |
+| [`koentji-v3`](src/bin/koentji-v3.rs) | `auth-v3-2823f2dba898` | Manifest, challenges, activation, recovery and lease renewal | 3 |
 
 Each Deployment targets one replica per node in steady state and rolls with
 `maxSurge: 1` and `maxUnavailable: 0`. Both connect to `koentjilab` on the
@@ -305,7 +305,8 @@ come from cluster and ingress metrics. Neither binary exposes `/metrics`.
 After a restore, reconcile the accepted manifest epoch and license state
 before resuming issuance. Follow the [OpenBao runbook](https://github.com/rizquuula/amm-infra/blob/main/docs/machine/procedural/openbao.md)
 and [v3 renewal and recovery procedure](https://github.com/rizquuula/amm-infra/blob/main/docs/machine/procedural/koentji-v3-renewal.md).
-For an isolated v3 rollback, remove the dedicated Ingress and stop only
+For a v3 image rollback, restore the previous verified backend digest.
+To disable v3 entirely, remove the dedicated Ingress and stop only
 `koentji-v3`. Preserve the registry, installation state, signer storage and
 accepted configuration. Verify v1 and v2 independently.
 
