@@ -824,6 +824,135 @@ async fn disabled_service_parser_limits_and_expired_challenges_are_rejected() {
 }
 
 #[actix_web::test]
+async fn admin_device_reset_allows_new_legacy_and_v3_devices() {
+    use actix_web::http::header;
+    use koentji::{
+        admin_session::{AdminSessionMiddleware, Session},
+        domain::authentication::AuthCachePort,
+        infrastructure::cache::MokaAuthCache,
+        models::KeyListResponse,
+        server::key_service::{ListKeys, ResetDevice},
+    };
+    use leptos::server_fn::ServerFn;
+
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let old = Client::new();
+    let (builder, _, receipt) = enroll(&pool, server.clone(), &provider, &old).await;
+    let cache: Arc<dyn AuthCachePort> = Arc::new(MokaAuthCache::new(900));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(pool.clone()))
+            .app_data(web::Data::new(cache))
+            .wrap(AdminSessionMiddleware::new(cookie::Key::generate(), false))
+            .route(
+                "/session",
+                web::post().to(|session: Session| async move {
+                    session.insert("username", "device-admin").unwrap();
+                    actix_web::HttpResponse::Ok().finish()
+                }),
+            )
+            .route("/api/{tail:.*}", leptos_actix::handle_server_fns()),
+    )
+    .await;
+    let login =
+        test::call_service(&app, test::TestRequest::post().uri("/session").to_request()).await;
+    let cookie = login
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let list = || {
+        test::TestRequest::post()
+            .uri(ListKeys::PATH)
+            .insert_header((header::COOKIE, cookie))
+            .set_form(ListKeys {
+                page: 1,
+                search: String::new(),
+                subscription: String::new(),
+                status: String::new(),
+            })
+            .to_request()
+    };
+    let before: KeyListResponse = test::call_and_read_body_json(&app, list()).await;
+    let key = &before.keys[0];
+    assert_eq!(
+        key.v3_installation_id.as_deref(),
+        Some(receipt["installation_id"].as_str().unwrap())
+    );
+    let reset = || {
+        test::TestRequest::post()
+            .uri(ResetDevice::PATH)
+            .set_form(ResetDevice {
+                id: key.id,
+                expected_device_id: key.device_id.clone(),
+                expected_installation_id: key.v3_installation_id.clone(),
+            })
+    };
+    let denied = test::call_service(&app, reset().to_request()).await;
+    assert!(!denied.status().is_success());
+    let response = test::call_service(
+        &app,
+        reset().insert_header((header::COOKIE, cookie)).to_request(),
+    )
+    .await;
+    assert!(response.status().is_success());
+    let after: KeyListResponse = test::call_and_read_body_json(&app, list()).await;
+    let updated = &after.keys[0];
+    assert_eq!(updated.device_id, "-");
+    assert_eq!(updated.v3_installation_id, None);
+    assert!(updated.v3_previously_enrolled);
+    assert_eq!(updated.rate_limit_remaining, key.rate_limit_remaining);
+    assert_eq!(updated.updated_by.as_deref(), Some("device-admin"));
+
+    let ch = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&ch, key.v3_installation_id.as_deref().unwrap());
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/auth",
+        Some(old.envelope(&provider, &payload, AUTH_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        old.open(&provider, &response, DENIAL_TYPE)["reason"],
+        "installation_revoked"
+    );
+
+    let fresh = Client::new();
+    let ch = challenge(server.clone(), &provider, "activate").await;
+    let payload = activation(&fresh, &ch, builder.key_string(), None, "activate");
+    let (status, response) = request(
+        Some(server),
+        "/v3/activate",
+        Some(fresh.envelope(&provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let new_receipt = fresh.open(&provider, &response, ENROLLMENT_TYPE);
+    assert_ne!(new_receipt["installation_id"], receipt["installation_id"]);
+    for path in ["/v1/auth", "/v2/auth"] {
+        assert_eq!(
+            legacy_request(&pool, path, builder.key_string(), "replacement")
+                .await
+                .0,
+            200
+        );
+    }
+    let rebound: KeyListResponse = test::call_and_read_body_json(&app, list()).await;
+    assert_eq!(rebound.keys[0].device_id, "replacement");
+    assert_eq!(
+        rebound.keys[0].v3_installation_id.as_deref(),
+        new_receipt["installation_id"].as_str()
+    );
+}
+
+#[actix_web::test]
 async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_keys() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());

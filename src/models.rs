@@ -7,6 +7,13 @@ pub struct AuthenticationKey {
     pub id: i32,
     pub key: String,
     pub device_id: String,
+    // Populated by the admin list query. Other reads return the legacy row.
+    #[cfg_attr(feature = "ssr", sqlx(default))]
+    #[serde(default)]
+    pub v3_installation_id: Option<String>,
+    #[cfg_attr(feature = "ssr", sqlx(default))]
+    #[serde(default)]
+    pub v3_previously_enrolled: bool,
     pub subscription: Option<String>,
     pub rate_limit_daily: f64,
     pub rate_limit_remaining: f64,
@@ -90,6 +97,8 @@ impl AuthenticationKey {
         self.id.hash(&mut hasher);
         self.key.hash(&mut hasher);
         self.device_id.hash(&mut hasher);
+        self.v3_installation_id.hash(&mut hasher);
+        self.v3_previously_enrolled.hash(&mut hasher);
         self.subscription.hash(&mut hasher);
         self.rate_limit_daily.to_bits().hash(&mut hasher);
         self.rate_limit_remaining.to_bits().hash(&mut hasher);
@@ -107,7 +116,7 @@ impl AuthenticationKey {
         }
         let prefix = &self.key[..5]; // "klab_"
         let suffix = &self.key[self.key.len() - 4..];
-        format!("{}****...****{}", prefix, suffix)
+        format!("{prefix}****{suffix}")
     }
 
     /// Visual mask for the device id, mirroring `masked_key`. Unlike the API
@@ -115,13 +124,21 @@ impl AuthenticationKey {
     /// already shipped to the client) — char-based slicing keeps it safe for
     /// non-ASCII ids. Short ids and the `-` unclaimed sentinel pass through.
     pub fn masked_device_id(&self) -> String {
-        let chars: Vec<char> = self.device_id.chars().collect();
+        Self::mask_device(&self.device_id)
+    }
+
+    pub fn masked_v3_installation_id(&self) -> Option<String> {
+        self.v3_installation_id.as_deref().map(Self::mask_device)
+    }
+
+    fn mask_device(id: &str) -> String {
+        let chars: Vec<char> = id.chars().collect();
         if chars.len() <= 8 {
-            return self.device_id.clone();
+            return id.to_owned();
         }
         let prefix: String = chars[..4].iter().collect();
         let suffix: String = chars[chars.len() - 4..].iter().collect();
-        format!("{}****...****{}", prefix, suffix)
+        format!("{prefix}****{suffix}")
     }
 }
 

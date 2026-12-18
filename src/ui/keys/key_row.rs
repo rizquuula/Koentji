@@ -4,6 +4,7 @@ use crate::models::AuthenticationKey;
 use leptos::prelude::*;
 
 const RESET_ICON: &str = "M3 12a9 9 0 1 1 3 6.7M3 12v-5m0 5h5m4-5v5l3 2";
+const RESET_DEVICE_ICON: &str = "M14 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v3M9 17h3m2-3 3-3m-3 3 3 3m-3-3h4a3 3 0 0 1 3 3v1";
 const EDIT_ICON: &str = "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z";
 const RESTORE_ICON: &str = "M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6";
 const REVOKE_ICON: &str = "M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636";
@@ -21,6 +22,8 @@ pub fn KeyRow(
     #[prop(into)] on_revoke: Callback<(i32, String)>,
     #[prop(into)] on_unrevoke: Callback<(i32, String)>,
     #[prop(into)] on_reset: Callback<(i32, String)>,
+    #[prop(into)] on_reset_device: Callback<AuthenticationKey>,
+    #[prop(into)] reset_device_disabled: Signal<bool>,
 ) -> impl IntoView {
     let key_id = key.id;
     let offset = crate::ui::tz::use_tz_offset();
@@ -28,6 +31,7 @@ pub fn KeyRow(
     let expired_at = key.expired_at;
     let masked_key = key.masked_key();
     let masked_device = key.masked_device_id();
+    let masked_installation = key.masked_v3_installation_id();
     let device_id = key.device_id.clone();
     let device_label = if device_id == UNCLAIMED_SENTINEL {
         "Unclaimed".to_string()
@@ -68,9 +72,13 @@ pub fn KeyRow(
             ("Revoke key", "Revoke", REVOKE_ICON, true, on_revoke)
         };
     let reset_target = target.clone();
+    let has_device_binding = device_id != UNCLAIMED_SENTINEL || key.v3_installation_id.is_some();
+    let reset_device_key = has_device_binding.then(|| key.clone());
     let unassigned = key.username.is_none() && key.email.is_none();
     let edit_key = key.clone();
 
+    // Erase the nested view type so SSR can render a full page of rows
+    // within the default Actix worker stack, including in debug builds.
     view! {
         <tr class="keys-row" role="row">
             <td role="cell" class="keys-key-cell">
@@ -98,6 +106,27 @@ pub fn KeyRow(
                             copy_label="Copy device ID to clipboard"
                             visual_only=true
                         />
+                    }.into_any()
+                }}
+            </td>
+            <td role="cell" class="keys-v3-device-cell">
+                <span class="keys-cell-label" aria-hidden="true">"V3 Device"</span>
+                {if let Some((installation_id, masked)) = key.v3_installation_id.zip(masked_installation) {
+                    view! {
+                        <span class="keys-badge keys-badge-active">"Enrolled"</span>
+                        <KeyValue
+                            full=installation_id
+                            masked=masked
+                            reveal_label="Reveal full installation ID"
+                            hide_label="Hide full installation ID"
+                            copy_label="Copy installation ID to clipboard"
+                        />
+                    }.into_any()
+                } else {
+                    view! {
+                        <span class="keys-badge keys-badge-neutral">
+                            {if key.v3_previously_enrolled { "Reset" } else { "Not enrolled" }}
+                        </span>
                     }.into_any()
                 }}
             </td>
@@ -164,6 +193,16 @@ pub fn KeyRow(
                         icon=RESET_ICON
                         on_click=Callback::new(move |_| on_reset.run(reset_target.clone()))
                     />
+                    {reset_device_key.map(|key| view! {
+                        <RowAction
+                            label="Reset Device"
+                            text="Reset Device"
+                            icon=RESET_DEVICE_ICON
+                            danger=true
+                            disabled=reset_device_disabled
+                            on_click=Callback::new(move |_| on_reset_device.run(key.clone()))
+                        />
+                    })}
                     <RowAction
                         label=access_label
                         text=access_text
@@ -174,7 +213,7 @@ pub fn KeyRow(
                 </div>
             </td>
         </tr>
-    }
+    }.into_any()
 }
 
 #[component]
@@ -207,10 +246,10 @@ fn KeyValue(
                         <path stroke-linecap="round" stroke-width="1.7" d="M3 3l18 18" style:display=move || if revealed.get() { "inline" } else { "none" }/>
                     </svg>
                 </button>
-                <CopyButton text=clipboard_text label=copy_label/>
+                {view! { <CopyButton text=clipboard_text label=copy_label/> }.into_any()}
             </div>
         </div>
-    }
+    }.into_any()
 }
 
 #[component]
@@ -220,6 +259,7 @@ fn RowAction(
     icon: &'static str,
     on_click: Callback<()>,
     #[prop(default = false)] danger: bool,
+    #[prop(optional)] disabled: Option<Signal<bool>>,
 ) -> impl IntoView {
     view! {
         <button
@@ -228,6 +268,7 @@ fn RowAction(
             class:keys-danger=danger
             aria-label=label
             title=label
+            disabled=move || disabled.is_some_and(|signal| signal.get())
             on:click=move |_| on_click.run(())
         >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
@@ -236,6 +277,7 @@ fn RowAction(
             <span aria-hidden="true">{text}</span>
         </button>
     }
+    .into_any()
 }
 
 #[cfg(test)]

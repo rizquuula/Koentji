@@ -2,7 +2,7 @@ use super::clipboard::CopyButton;
 use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::AuthenticationKey;
 use crate::services::{
-    list_key_subscriptions, list_keys, reset_rate_limit, revoke_key, unrevoke_key,
+    list_key_subscriptions, list_keys, reset_device, reset_rate_limit, revoke_key, unrevoke_key,
 };
 use crate::ui::design::modal::{ConfirmModal, Modal};
 use crate::ui::design::toast::use_toast;
@@ -65,14 +65,15 @@ pub fn KeysPage() -> impl IntoView {
                 refresh_counter.get(),
             )
         },
-        move |(page, search, subscription, status, _)| {
-            list_keys(page, search, subscription, status)
+        |(page, search, subscription, status, refresh)| async move {
+            (refresh, list_keys(page, search, subscription, status).await)
         },
     );
     let subscriptions = Resource::new(|| (), |_| list_key_subscriptions());
-    let keys = Signal::derive(move || keys_resource.get().and_then(Result::ok));
-    let list_failed =
-        move || keys_resource.with(|result| result.as_ref().is_some_and(Result::is_err));
+    let keys = Signal::derive(move || keys_resource.get().and_then(|(_, result)| result.ok()));
+    let list_failed = move || {
+        keys_resource.with(|loaded| loaded.as_ref().is_some_and(|(_, result)| result.is_err()))
+    };
 
     let confirmation = RwSignal::new(None::<(KeyAction, i32, String)>);
     let request_action = move |action, (id, masked_key)| {
@@ -139,6 +140,46 @@ pub fn KeysPage() -> impl IntoView {
         });
     });
     let cancel_action = Callback::new(move |_| confirmation.set(None));
+
+    let device_confirmation = RwSignal::new(None::<AuthenticationKey>);
+    let device_reset_pending = RwSignal::new(false);
+    // A finished reset can leave the previous rows visible while the list reloads.
+    let device_reset_disabled = Signal::derive(move || {
+        device_reset_pending.get()
+            || keys_resource.with(|loaded| {
+                let requested = refresh_counter.get();
+                loaded
+                    .as_ref()
+                    .is_none_or(|(refresh, _)| *refresh != requested)
+            })
+    });
+    let request_device_reset = Callback::new(move |key| {
+        if !device_reset_disabled.get_untracked() {
+            device_confirmation.set(Some(key));
+        }
+    });
+    let run_device_reset = Callback::new(move |_| {
+        if device_reset_pending.get_untracked() {
+            return;
+        }
+        let Some(key) = device_confirmation.get_untracked() else {
+            return;
+        };
+        device_reset_pending.set(true);
+        device_confirmation.set(None);
+        leptos::task::spawn_local(async move {
+            let result = reset_device(key.id, key.device_id, key.v3_installation_id).await;
+            let _ = refresh_counter.try_update(|count| *count += 1);
+            let _ = device_reset_pending.try_set(false);
+            match result {
+                Ok(()) => toast.success("Device reset"),
+                Err(ServerFnError::ServerError(message)) => toast.error(&message),
+                Err(_) => toast.error(
+                    "Could not confirm the reset. Check the refreshed row before trying again.",
+                ),
+            }
+        });
+    });
 
     let search_input = RwSignal::new(search.get_untracked());
     let pending_debounce = StoredValue::new(None::<TimeoutHandle>);
@@ -316,6 +357,8 @@ pub fn KeysPage() -> impl IntoView {
                             on_revoke=Callback::new(move |target| request_action(KeyAction::Revoke, target))
                             on_unrevoke=Callback::new(move |target| request_action(KeyAction::Unrevoke, target))
                             on_reset=Callback::new(move |target| request_action(KeyAction::Reset, target))
+                            on_reset_device=request_device_reset
+                            reset_device_disabled=device_reset_disabled
                             page=page
                             on_page_change=Callback::new(move |page| set_page.set((page > 1).then_some(page)))
                         />
@@ -386,8 +429,39 @@ pub fn KeysPage() -> impl IntoView {
                 dynamic_message=Signal::derive(move || confirmation_message(KeyAction::Reset))
                 confirm_label="Reset"
             />
+            <ConfirmModal
+                show=Signal::derive(move || device_confirmation.with(Option::is_some))
+                on_confirm=run_device_reset
+                on_cancel=Callback::new(move |_| device_confirmation.set(None))
+                title="Reset Device"
+                message=""
+                dynamic_message=Signal::derive(move || {
+                    device_confirmation.with(|key| {
+                        key.as_ref().map(reset_device_message).unwrap_or_default()
+                    })
+                })
+                confirm_label="Reset Device"
+                danger=true
+            />
         </Layout>
     }
+}
+
+fn reset_device_message(key: &AuthenticationKey) -> String {
+    let mut message = format!("Reset devices for {} (key #{})?", key.masked_key(), key.id);
+    if key.device_id != UNCLAIMED_SENTINEL {
+        message.push_str(&format!(
+            " This clears v1/v2 device {}. The next device to authenticate can claim the key.",
+            key.masked_device_id()
+        ));
+    }
+    if let Some(installation) = key.masked_v3_installation_id() {
+        message.push_str(&format!(
+            " This retires v3 installation {installation}. Reactivation requires fresh installation keys. Offline access may last up to 5 minutes."
+        ));
+    }
+    message.push_str(" The API key, subscription and quota stay the same.");
+    message
 }
 
 #[component]

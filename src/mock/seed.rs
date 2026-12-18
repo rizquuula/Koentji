@@ -82,6 +82,7 @@ pub(super) fn sample() -> State {
         } else {
             (plan.rate_limit_amount * f64::from(i * 31 % 100) / 100.).round()
         };
+        let enrolled = i % 4 < 2;
         let key = AuthenticationKey {
             id,
             key: format!("mock_sample_{id:04}_{:04x}", id * 1583),
@@ -90,6 +91,8 @@ pub(super) fn sample() -> State {
             } else {
                 format!("studio-laptop-{id:04}")
             },
+            v3_installation_id: enrolled.then(|| format!("demo_installation_{id:04}")),
+            v3_previously_enrolled: enrolled || i % 4 == 2,
             subscription: Some(plan.name.clone()),
             subscription_type_id: Some(plan.id),
             rate_limit_interval_id: Some(plan.rate_limit_interval_id),

@@ -34,11 +34,11 @@
 }
 .keys-button-primary:hover { background: var(--primary-hover); }
 .keys-button-secondary { color: var(--body); background: var(--panel); border-color: var(--line); }
-.keys-button-secondary:hover:not(:disabled), .keys-icon-button:hover { color: var(--ink); background: var(--soft); }
-.keys-button:disabled { opacity: .55; }
+.keys-button-secondary:hover:not(:disabled), .keys-icon-button:hover:not(:disabled) { color: var(--ink); background: var(--soft); }
+.keys-button:disabled, .keys-icon-button:disabled { opacity: .55; }
 .keys-icon-button { width: 32px; min-height: 32px; flex-shrink: 0; color: var(--muted); }
 .keys-icon-button.keys-danger { color: var(--danger); }
-.keys-icon-button.keys-danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
+.keys-icon-button.keys-danger:hover:not(:disabled) { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
 .keys-icon-button.keys-copied, .keys-button.keys-copied { color: var(--accent); }
 
 .keys-filter-bar {
@@ -97,13 +97,14 @@
   color: var(--ink);
   font-size: .8125rem;
 }
-.keys-col-value { width: 16%; }
-.keys-col-user { width: 14%; }
+.keys-col-value { width: 13%; }
+.keys-col-v3-device { width: 13%; }
+.keys-col-user { width: 11%; }
 .keys-col-subscription { width: 10%; }
-.keys-col-status { width: 9.5%; }
-.keys-col-quota { width: 12%; }
-.keys-col-date { width: 10%; }
-.keys-col-actions { width: 12.5%; }
+.keys-col-status { width: 9%; }
+.keys-col-quota { width: 9%; }
+.keys-col-date { width: 8%; }
+.keys-col-actions { width: 14%; }
 .keys-table th {
   padding: 13px 9px;
   background: var(--soft);
@@ -143,8 +144,9 @@
 .keys-value code, .keys-created code { font-size: .75rem; overflow-wrap: anywhere; user-select: text; }
 .keys-value-actions, .keys-row-actions { display: flex; align-items: center; gap: 2px; }
 .keys-value-actions { margin-left: -7px; }
-.keys-row-actions { gap: 3px; }
+.keys-row-actions { flex-wrap: wrap; gap: 3px; }
 .keys-row-action span { display: none; }
+.keys-v3-device-cell .keys-value { margin-top: 3px; }
 
 .keys-badge {
   display: inline-flex;
@@ -256,6 +258,15 @@ p.keys-form-hint { margin-top: 5px; }
 }
 .keys-form-actions button { min-height: 44px; }
 
+@container keys-page (min-width: 57rem) and (max-width: 70rem) {
+  .keys-table th, .keys-row td { padding-inline: 6px; }
+  .keys-row td.keys-actions-cell { padding-inline: 6px; }
+  .keys-row-actions { gap: 1px; }
+  .keys-row-action { width: 26px; }
+  .keys-col-v3-device { width: 12%; }
+  .keys-col-quota { width: 10%; }
+}
+
 @container keys-page (max-width: 57rem) {
   .keys-table-card { border: 0; box-shadow: none; background: transparent; }
   .keys-table, .keys-table tbody { display: grid; gap: 12px; }
@@ -274,13 +285,13 @@ p.keys-form-hint { margin-top: 5px; }
   .keys-row:hover { background: var(--panel); }
   .keys-row td, .keys-row td:first-child, .keys-row td:last-child { min-width: 0; padding: 0; border: 0; }
   .keys-row td:is(.keys-status-cell, .keys-actions-cell) { padding: 0; }
-  .keys-key-cell, .keys-device-cell { grid-column: span 2; }
-  .keys-actions-cell { grid-column: 2 / -1; }
+  .keys-key-cell, .keys-device-cell, .keys-v3-device-cell { grid-column: span 2; }
+  .keys-actions-cell { grid-column: 1 / -1; }
   .keys-cell-label { display: block; }
   .keys-value { align-items: center; flex-direction: row; justify-content: space-between; }
   .keys-value-actions { margin-left: 0; }
   .keys-icon-button { width: 44px; min-height: 44px; }
-  .keys-row-actions { flex-wrap: wrap; gap: 5px; }
+  .keys-row-actions { gap: 5px; }
   .keys-row-action {
     width: auto;
     padding-inline: 8px;
@@ -300,13 +311,16 @@ p.keys-form-hint { margin-top: 5px; }
   .keys-filter-bar .keys-button:disabled { display: none; }
   .keys-filter-bar :is(input, select, .keys-button) { min-height: 44px; }
   .keys-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .keys-actions-cell { grid-column: 1 / -1; }
 }
 
 @container keys-page (max-width: 25rem) {
   .keys-heading { gap: 10px; }
   .keys-heading p { display: none; }
   .keys-heading .keys-button { min-height: 44px; }
+  .keys-row-actions:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .keys-created-actions { width: 100%; }
   .keys-table-footer { flex-wrap: wrap; }
 }

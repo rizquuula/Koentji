@@ -1,4 +1,6 @@
 pub mod analytics_service;
+#[cfg(feature = "ssr")]
+pub mod device_reset;
 pub mod insights_service;
 pub mod key_service;
 pub mod rate_limit_service;
@@ -10,7 +12,7 @@ pub mod subscription_service;
 /// endpoints regardless of the client router, so every admin verb must gate
 /// itself — there is no route-level guard.
 #[cfg(feature = "ssr")]
-pub(crate) async fn require_admin() -> Result<(), leptos::prelude::ServerFnError> {
+pub(crate) async fn require_admin() -> Result<String, leptos::prelude::ServerFnError> {
     use crate::admin_session::Session;
     use leptos_actix::extract;
 
@@ -18,10 +20,5 @@ pub(crate) async fn require_admin() -> Result<(), leptos::prelude::ServerFnError
     let username = session
         .get::<String>("username")
         .map_err(|e| leptos::prelude::ServerFnError::new(format!("Session error: {e}")))?;
-    if username.is_none() {
-        return Err(leptos::prelude::ServerFnError::ServerError(
-            "unauthorized".into(),
-        ));
-    }
-    Ok(())
+    username.ok_or_else(|| leptos::prelude::ServerFnError::ServerError("unauthorized".into()))
 }

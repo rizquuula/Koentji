@@ -193,6 +193,20 @@ Creation, revocation, restoration and quota reset dispatch to `IssueKey`,
 local cache entries, including both device bindings on reassignment. A
 repeated revoke preserves the first `deleted_at` timestamp.
 
+On **API Keys**, **V3 Device** shows the active installation ID when enrolled.
+**Reset** means an earlier installation was retired. **Not enrolled** means
+the license has no v3 enrollment history. The legacy **Device ID** can
+remain **Unclaimed** while v3 is enrolled.
+
+**Reset Device** [resets both bindings](src/server/device_reset.rs) in one
+transaction. It checks the displayed bindings under the license lock, sets
+the v1/v2 device to `-`, retires the active v3 installation even when the
+legacy device was already unclaimed, and records the authenticated admin.
+If another row with the same credential already occupies the unclaimed slot,
+the reset fails without changing either binding. The next eligible v1/v2
+device can claim the key. V3 requires fresh installation keys. Quota,
+subscription, expiration and revocation status stay unchanged.
+
 | PostgreSQL state | Consistency rule |
 | --- | --- |
 | `authentication_keys`, `subscription_types`, `rate_limit_intervals` | License rows carry device, lifecycle and quota state. Subscription and interval tables supply shared configuration. |

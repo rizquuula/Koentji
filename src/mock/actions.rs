@@ -113,6 +113,8 @@ pub async fn create_key(req: CreateKeyRequest) -> Result<AuthenticationKey, Serv
         id,
         key: format!("mock_preview_key_{id:08x}"),
         device_id: validate_device(req.device_id)?,
+        v3_installation_id: None,
+        v3_previously_enrolled: false,
         subscription: plan.map(|plan| plan.name.clone()).or(req.subscription),
         rate_limit_daily: rate_limit,
         rate_limit_remaining: rate_limit,
@@ -149,7 +151,11 @@ pub async fn update_key(
     let key = find_key(&mut state, id)?;
 
     if let Some(device) = req.device_id {
-        key.device_id = validate_device(device)?;
+        let device = validate_device(device)?;
+        if key.device_id != device {
+            key.device_id = device;
+            key.v3_installation_id = None;
+        }
     }
     if req.clear_username || req.username.is_some() {
         key.username = req.username.filter(|_| !req.clear_username);
@@ -193,6 +199,27 @@ pub async fn unrevoke_key(id: i32) -> Result<(), ServerFnError> {
         key.deleted_by = None;
         true
     })
+}
+
+pub async fn reset_device(
+    id: i32,
+    expected_device_id: String,
+    expected_installation_id: Option<String>,
+) -> Result<(), ServerFnError> {
+    let mut state = load();
+    let key = find_key(&mut state, id)?;
+    if key.device_id != expected_device_id || key.v3_installation_id != expected_installation_id {
+        return Err(ServerFnError::new(
+            "Device bindings changed. Check the refreshed row before trying again.",
+        ));
+    }
+    key.device_id = DeviceId::unclaimed().into_inner();
+    key.v3_installation_id = None;
+    key.updated_at = Utc::now();
+    key.updated_by = Some(ADMIN.into());
+    let key = key.clone();
+    state.record("DeviceBindingsReset", &key);
+    save(&state)
 }
 
 pub async fn reset_rate_limit(id: i32) -> Result<(), ServerFnError> {

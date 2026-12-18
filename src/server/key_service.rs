@@ -63,8 +63,16 @@ pub async fn list_keys(
         "SELECT COUNT(*) as count FROM authentication_keys WHERE {}",
         where_clause
     );
+    // Enrollment creates the license state and installation together. The
+    // state survives resets, and only the active installation ID is exposed.
     let list_sql = format!(
-        "SELECT * FROM authentication_keys WHERE {where_clause} ORDER BY {order} LIMIT {per_page} OFFSET {offset}"
+        "SELECT ak.*,
+            (SELECT i.id FROM auth_v3_installations i
+             WHERE i.license_id = ak.id AND i.revoked_at IS NULL) AS v3_installation_id,
+            EXISTS (SELECT 1 FROM auth_v3_license_state s
+                    WHERE s.license_id = ak.id) AS v3_previously_enrolled
+         FROM authentication_keys ak WHERE {where_clause}
+         ORDER BY {order} LIMIT {per_page} OFFSET {offset}"
     );
 
     // We need to use raw queries with dynamic params
@@ -366,6 +374,62 @@ pub async fn unrevoke_key(id: i32) -> Result<(), ServerFnError> {
             ServerFnError::new(e.to_string())
         })?;
 
+    Ok(())
+}
+
+#[server]
+pub async fn reset_device(
+    id: i32,
+    expected_device_id: String,
+    expected_installation_id: Option<String>,
+) -> Result<(), ServerFnError> {
+    use super::device_reset::{reset_license_devices, DeviceResetError, DeviceResetOutcome};
+    use crate::domain::authentication::{AuthCachePort, AuthKey, DeviceId};
+    use actix_web::web::Data;
+    use leptos_actix::extract;
+    use sqlx::PgPool;
+    use std::sync::Arc;
+
+    let actor = super::require_admin().await?;
+    let pool = extract::<Data<PgPool>>().await?;
+    let cache = extract::<Data<Arc<dyn AuthCachePort>>>().await?;
+    let result = reset_license_devices(
+        &pool,
+        id,
+        &expected_device_id,
+        expected_installation_id.as_deref(),
+        &actor,
+    )
+    .await
+    .map_err(|err| match err {
+        DeviceResetError::NotFound => ServerFnError::new("This key no longer exists."),
+        DeviceResetError::BindingChanged => ServerFnError::new(
+            "Device bindings changed. Check the refreshed row before trying again.",
+        ),
+        DeviceResetError::UnclaimedConflict => ServerFnError::new(
+            "Another row for this API key is already unclaimed. No devices were reset.",
+        ),
+        DeviceResetError::Database(err) => {
+            log::error!("Device reset failed for key #{id}: {err}");
+            ServerFnError::new("Could not reset devices. Check the refreshed row.")
+        }
+    })?;
+
+    if let DeviceResetOutcome::Reset {
+        key,
+        previous_device_id,
+    } = result
+    {
+        // Only valid domain identifiers can have entries in the typed cache.
+        if let Ok(key) = AuthKey::parse(key) {
+            if let Ok(previous) = DeviceId::parse(previous_device_id) {
+                if !previous.is_unclaimed() {
+                    cache.invalidate(&key, &previous).await;
+                }
+            }
+            cache.invalidate(&key, &DeviceId::unclaimed()).await;
+        }
+    }
     Ok(())
 }
 
