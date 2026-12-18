@@ -113,6 +113,7 @@ pub async fn create_key(req: CreateKeyRequest) -> Result<AuthenticationKey, Serv
         id,
         key: format!("mock_preview_key_{id:08x}"),
         device_id: validate_device(req.device_id)?,
+        last_auth_version: None,
         v3_installation_id: None,
         v3_previously_enrolled: false,
         subscription: plan.map(|plan| plan.name.clone()).or(req.subscription),

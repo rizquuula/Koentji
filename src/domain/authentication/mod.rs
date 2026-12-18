@@ -32,7 +32,7 @@ pub use issued_key::{IssuedKey, IssuedKeyId, RateLimitLedger};
 #[cfg(feature = "ssr")]
 pub use issued_key_repository::IssuedKeyRepository;
 pub use issued_key_repository::{
-    ConsumeOutcome, DeviceReassignment, IssueKeyCommand, RepositoryError,
+    AuthVersion, ConsumeOutcome, DeviceReassignment, IssueKeyCommand, RepositoryError,
 };
 pub use rate_limit::{RateLimitAmount, RateLimitUsage, RateLimitWindow};
 pub use subscription_name::SubscriptionName;

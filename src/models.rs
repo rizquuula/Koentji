@@ -7,6 +7,9 @@ pub struct AuthenticationKey {
     pub id: i32,
     pub key: String,
     pub device_id: String,
+    #[cfg_attr(feature = "ssr", sqlx(default))]
+    #[serde(default)]
+    pub last_auth_version: Option<i16>,
     // Populated by the admin list query. Other reads return the legacy row.
     #[cfg_attr(feature = "ssr", sqlx(default))]
     #[serde(default)]
@@ -97,6 +100,7 @@ impl AuthenticationKey {
         self.id.hash(&mut hasher);
         self.key.hash(&mut hasher);
         self.device_id.hash(&mut hasher);
+        self.last_auth_version.hash(&mut hasher);
         self.v3_installation_id.hash(&mut hasher);
         self.v3_previously_enrolled.hash(&mut hasher);
         self.subscription.hash(&mut hasher);

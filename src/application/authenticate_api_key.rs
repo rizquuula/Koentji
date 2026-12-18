@@ -10,8 +10,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use crate::domain::authentication::{
-    AuthCachePort, AuthKey, ConsumeOutcome, DenialReason, DeviceId, IssuedKey, IssuedKeyRepository,
-    RateLimitAmount, RateLimitUsage,
+    AuthCachePort, AuthKey, AuthVersion, ConsumeOutcome, DenialReason, DeviceId, IssuedKey,
+    IssuedKeyRepository, RateLimitAmount, RateLimitUsage,
 };
 
 /// The terminal outcome translated into the legacy HTTP envelope.
@@ -44,7 +44,23 @@ impl AuthenticateApiKey {
         usage: RateLimitUsage,
         now: DateTime<Utc>,
     ) -> AuthOutcome {
-        let mut outcome = self.repo.consume_quota(&key, &device, usage, now).await;
+        self.execute_for_version(key, device, usage, now, None)
+            .await
+    }
+
+    pub async fn execute_for_version(
+        &self,
+        key: AuthKey,
+        device: DeviceId,
+        usage: RateLimitUsage,
+        now: DateTime<Utc>,
+        version: Option<AuthVersion>,
+    ) -> AuthOutcome {
+        let consume = || {
+            self.repo
+                .consume_quota_for_version(&key, &device, usage, now, version)
+        };
+        let mut outcome = consume().await;
         if matches!(
             outcome,
             Ok(ConsumeOutcome::Denied {
@@ -55,7 +71,7 @@ impl AuthenticateApiKey {
                 Ok(Some(_)) => {
                     // Binding is not authorization: revocation, expiry or
                     // reassignment may have committed since the claim.
-                    outcome = self.repo.consume_quota(&key, &device, usage, now).await;
+                    outcome = consume().await;
                 }
                 Ok(None) => {}
                 Err(error) => {

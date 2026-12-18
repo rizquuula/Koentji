@@ -195,7 +195,18 @@ Creation, revocation, restoration and quota reset dispatch to `IssueKey`,
 local cache entries, including both device bindings on reassignment. A
 repeated revoke preserves the first `deleted_at` timestamp.
 
-On **API Keys**, **V3 Device** shows the active installation ID when enrolled.
+On **API Keys**, the badge before each key shows the last version that
+granted access on that license row. A successful v1/v2 login, first v3
+enrollment or fresh v3 renewal records the version in its transaction.
+Denied requests, exact retries, recovery receipts and administrative resets
+preserve the recorded version. Until the first recorded login, an active
+enrollment displays **v3** and the legacy fallback displays **v1/v2**.
+
+Apply [migration 013](migrations/013_last_auth_version.sql) before upgrading
+either writer. The dedicated issuer checks the new column at startup.
+Older binaries tolerate the column but leave it unchanged during rollback.
+
+**V3 Device** shows the active installation ID when enrolled.
 **Reset** means an earlier installation was retired. **Not enrolled** means
 the license has no v3 enrollment history. The legacy **Device ID** can
 remain **Unclaimed** while v3 is enrolled.

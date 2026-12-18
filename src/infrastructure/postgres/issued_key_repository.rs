@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::domain::authentication::{
-    AuthDecision, AuthKey, ConsumeOutcome, DenialReason, DeviceId, DeviceReassignment,
+    AuthDecision, AuthKey, AuthVersion, ConsumeOutcome, DenialReason, DeviceId, DeviceReassignment,
     IssueKeyCommand, IssuedKey, IssuedKeyId, IssuedKeyRepository, RateLimitAmount, RateLimitLedger,
     RateLimitUsage, RateLimitWindow, RepositoryError, SubscriptionName,
 };
@@ -66,12 +66,13 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
         Ok(row.and_then(|r| r.into_aggregate().ok()))
     }
 
-    async fn consume_quota(
+    async fn consume_quota_for_version(
         &self,
         key: &AuthKey,
         device: &DeviceId,
         usage: RateLimitUsage,
         now: DateTime<Utc>,
+        version: Option<AuthVersion>,
     ) -> Result<ConsumeOutcome, RepositoryError> {
         let backend = |e: sqlx::Error| RepositoryError::Backend(e.to_string());
         let mut tx = self.pool.begin().await.map_err(backend)?;
@@ -119,7 +120,7 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
                 remaining,
                 updated_at,
             } => {
-                save_quota(&mut tx, current.id.value(), remaining, updated_at)
+                save_quota(&mut tx, current.id.value(), remaining, updated_at, version)
                     .await
                     .map_err(backend)?;
                 current.rate_limit.remaining = remaining;
@@ -442,17 +443,28 @@ pub(crate) async fn save_quota(
     id: i32,
     remaining: RateLimitAmount,
     updated_at: DateTime<Utc>,
+    version: Option<AuthVersion>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE authentication_keys
-         SET rate_limit_remaining = $2, rate_limit_updated_at = $3
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(remaining.value())
-    .bind(updated_at)
-    .execute(&mut **tx)
-    .await?;
+    // Route-less quota consumers also run during migration rehearsals on old schemas.
+    let query = match version {
+        Some(version) => sqlx::query(
+            "UPDATE authentication_keys
+             SET last_auth_version = $1, rate_limit_remaining = $3, rate_limit_updated_at = $4
+             WHERE id = $2",
+        )
+        .bind(version as i16),
+        None => sqlx::query(
+            "UPDATE authentication_keys
+             SET rate_limit_remaining = $2, rate_limit_updated_at = $3
+             WHERE id = $1",
+        ),
+    };
+    query
+        .bind(id)
+        .bind(remaining.value())
+        .bind(updated_at)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

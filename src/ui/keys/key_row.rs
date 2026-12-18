@@ -15,6 +15,16 @@ fn fmt_amount(value: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+fn version_badge(last_auth_version: Option<i16>, enrolled: bool) -> (&'static str, &'static str) {
+    match last_auth_version {
+        Some(1) => ("v1", "Last successful login used v1"),
+        Some(2) => ("v2", "Last successful login used v2"),
+        Some(3) => ("v3", "Last successful login used v3"),
+        _ if enrolled => ("v3", "Enrolled with v3. Last login version unavailable."),
+        _ => ("v1/v2", "Legacy key. Last login version unavailable."),
+    }
+}
+
 #[component]
 pub fn KeyRow(
     key: AuthenticationKey,
@@ -30,6 +40,7 @@ pub fn KeyRow(
     let created_at = key.created_at;
     let expired_at = key.expired_at;
     let masked_key = key.masked_key();
+    let version = version_badge(key.last_auth_version, key.v3_installation_id.is_some());
     let masked_device = key.masked_device_id();
     let masked_installation = key.masked_v3_installation_id();
     let device_id = key.device_id.clone();
@@ -84,6 +95,7 @@ pub fn KeyRow(
             <td role="cell" class="keys-key-cell">
                 <span class="keys-cell-label" aria-hidden="true">"API key"</span>
                 <KeyValue
+                    version=version
                     full=key.key
                     masked=masked_key
                     reveal_label="Reveal full key"
@@ -224,14 +236,35 @@ fn KeyValue(
     hide_label: &'static str,
     copy_label: &'static str,
     #[prop(default = false)] visual_only: bool,
+    #[prop(optional)] version: Option<(&'static str, &'static str)>,
 ) -> impl IntoView {
     let revealed = RwSignal::new(false);
     let clipboard_text = full.clone();
     view! {
         <div class="keys-value">
-            <code aria-hidden=visual_only>
-                {move || if revealed.get() { full.clone() } else { masked.clone() }}
-            </code>
+            <div class="keys-value-text">
+                {version.map(|(label, description)| view! {
+                    <span class="keys-version" data-version=label title=description>
+                        <span class="sr-only">{description}" "</span>
+                        <span aria-hidden="true">{label}</span>
+                    </span>
+                })}
+                <code aria-hidden=visual_only>
+                    {move || {
+                        if revealed.get() {
+                            return full.clone().into_any();
+                        }
+                        if version.is_some() {
+                            if let Some((prefix, suffix)) = masked.split_once("****") {
+                                return view! {
+                                    {prefix.to_owned()}"****"<span class="keys-mask-extra">"...****"</span>{suffix.to_owned()}
+                                }.into_any();
+                            }
+                        }
+                        masked.clone().into_any()
+                    }}
+                </code>
+            </div>
             <div class="keys-value-actions">
                 <button
                     type="button"
@@ -282,7 +315,16 @@ fn RowAction(
 
 #[cfg(test)]
 mod tests {
-    use super::fmt_amount;
+    use super::{fmt_amount, version_badge};
+
+    #[test]
+    fn recorded_version_takes_precedence_over_enrollment() {
+        assert_eq!(version_badge(Some(1), true).0, "v1");
+        assert_eq!(version_badge(Some(2), true).0, "v2");
+        assert_eq!(version_badge(Some(3), false).0, "v3");
+        assert_eq!(version_badge(None, true).0, "v3");
+        assert_eq!(version_badge(None, false).0, "v1/v2");
+    }
 
     #[test]
     fn fmt_amount_hides_float_noise() {

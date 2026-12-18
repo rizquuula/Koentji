@@ -91,6 +91,13 @@ pub(super) fn sample() -> State {
             } else {
                 format!("studio-laptop-{id:04}")
             },
+            last_auth_version: if enrolled {
+                Some(3)
+            } else if idle {
+                None
+            } else {
+                Some(1 + (i % 2) as i16)
+            },
             v3_installation_id: enrolled.then(|| format!("demo_installation_{id:04}")),
             v3_previously_enrolled: enrolled || i % 4 == 2,
             subscription: Some(plan.name.clone()),

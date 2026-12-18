@@ -31,6 +31,15 @@ use super::rate_limit::RateLimitAmount;
 use super::rate_limit::RateLimitUsage;
 use super::subscription_name::SubscriptionName;
 
+/// The endpoint that granted access, recorded with the successful decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i16)]
+pub enum AuthVersion {
+    V1 = 1,
+    V2 = 2,
+    V3 = 3,
+}
+
 /// Command describing an admin-initiated `IssueKey`. The use case
 /// constructs this from the HTTP request, the repository materialises
 /// it as a persisted aggregate.
@@ -99,6 +108,18 @@ pub trait IssuedKeyRepository: Send + Sync {
         device: &DeviceId,
         usage: RateLimitUsage,
         now: DateTime<Utc>,
+    ) -> Result<ConsumeOutcome, RepositoryError> {
+        self.consume_quota_for_version(key, device, usage, now, None)
+            .await
+    }
+
+    async fn consume_quota_for_version(
+        &self,
+        key: &AuthKey,
+        device: &DeviceId,
+        usage: RateLimitUsage,
+        now: DateTime<Utc>,
+        version: Option<AuthVersion>,
     ) -> Result<ConsumeOutcome, RepositoryError>;
 
     /// First-call binding for an admin-issued key that is still

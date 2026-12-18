@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
-use crate::domain::authentication::RateLimitUsage;
+use crate::domain::authentication::{AuthVersion, RateLimitUsage};
 use crate::infrastructure::crypto::{self, CryptoError, MAX_ENVELOPE_BYTES};
 use crate::infrastructure::postgres::issued_key_repository::{save_quota, QuotaRow};
 
@@ -155,8 +155,8 @@ impl V3RuntimeBinding {
         let mut tx = pool.begin().await?;
         transaction_limits(&mut tx).await?;
         // The dedicated v3 service does not run migrations. Never promote
-        // a snapshot or advertise readiness against a pre-012 schema.
-        sqlx::query("SELECT product FROM auth_v3_installations LIMIT 0")
+        // a snapshot or advertise readiness before both required columns exist.
+        sqlx::query("SELECT i.product, k.last_auth_version FROM auth_v3_installations i CROSS JOIN authentication_keys k LIMIT 0")
             .execute(&mut *tx)
             .await?;
         // Serialize the initially absent singleton as well as later updates.
@@ -755,13 +755,26 @@ impl V3Server {
                     .map_err(|_| V3Error::Backend)?
                     .remaining_after(RateLimitUsage::default_one(), checked_at)
                     .ok_or(V3Error::QuotaExceeded)?;
-                save_quota(&mut tx, license.id, balance, checked_at).await?;
+                save_quota(
+                    &mut tx,
+                    license.id,
+                    balance,
+                    checked_at,
+                    Some(AuthVersion::V3),
+                )
+                .await?;
             } else if request.operation == "activate" && installation.is_some() {
                 // Only the initial enrollment may issue a free lease. Exact retries
                 // already replayed above. A lost installation ID can use recovery.
                 return Err(V3Error::Conflict);
             }
             if installation.is_none() {
+                // Enrollment grants the first lease without consuming quota.
+                sqlx::query("UPDATE authentication_keys SET last_auth_version = $2 WHERE id = $1")
+                    .bind(license.id)
+                    .bind(AuthVersion::V3 as i16)
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query("INSERT INTO auth_v3_license_state(license_id,public_id,credential_verifier,verifier_version,protocol_floor) VALUES($1,$2,$3,$4,1) ON CONFLICT(license_id) DO NOTHING")
                     .bind(license.id).bind(&public_id).bind(self.verifier(request.license_key.as_deref().ok_or(V3Error::Invalid)?)).bind(&self.pepper_version).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO auth_v3_installations(id,license_id,signing_jwk,encryption_jwk,signing_thumbprint,encryption_thumbprint,product) VALUES($1,$2,$3,$4,$5,$6,$7)")

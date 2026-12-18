@@ -241,6 +241,13 @@ async fn quota_state(pool: &sqlx::PgPool, license_id: i32) -> (f64, Option<DateT
     .await
     .unwrap()
 }
+async fn last_auth_version(pool: &sqlx::PgPool, license_id: i32) -> Option<i16> {
+    sqlx::query_scalar("SELECT last_auth_version FROM authentication_keys WHERE id=$1")
+        .bind(license_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
 async fn enroll(
     pool: &sqlx::PgPool,
     server: Arc<V3Server>,
@@ -1185,6 +1192,7 @@ async fn failed_enrollment_and_renewal_roll_back_operation_state() {
     .await;
     sqlx::raw_sql(restore_audit).execute(&pool).await.unwrap();
     assert_eq!(status, 503, "{response}");
+    assert_eq!(last_auth_version(&pool, row.id).await, None);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_v3_license_state")
         .fetch_one(&pool)
         .await
@@ -1212,6 +1220,13 @@ async fn failed_enrollment_and_renewal_roll_back_operation_state() {
 
     let receipt = client.open(&provider, &response, ENROLLMENT_TYPE);
     let installation = receipt["installation_id"].as_str().unwrap();
+    assert_eq!(
+        legacy_request(&pool, "/v2/auth", &row.key, &row.device_id)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(2));
     let proof = challenge(server.clone(), &provider, "auth").await;
     let payload = auth_payload(&proof, installation);
     let envelope = client.envelope(&provider, &payload, AUTH_TYPE);
@@ -1223,6 +1238,7 @@ async fn failed_enrollment_and_renewal_roll_back_operation_state() {
     provider.fail.store(false, Ordering::SeqCst);
     assert_eq!(status, 503, "{response}");
     assert_eq!(quota_state(&pool, row.id).await, quota_before_renewal);
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(2));
 
     sqlx::raw_sql(reject_audit).execute(&pool).await.unwrap();
     let (status, response) =
@@ -1230,6 +1246,7 @@ async fn failed_enrollment_and_renewal_roll_back_operation_state() {
     sqlx::raw_sql(restore_audit).execute(&pool).await.unwrap();
     assert_eq!(status, 503, "{response}");
     assert_eq!(quota_state(&pool, row.id).await, quota_before_renewal);
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(2));
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM auth_v3_results WHERE operation='auth'")
             .fetch_one(&pool)
@@ -1237,12 +1254,27 @@ async fn failed_enrollment_and_renewal_roll_back_operation_state() {
             .unwrap();
     assert_eq!(count, 0);
 
-    let (status, response) = request(Some(server), "/v3/auth", Some(envelope)).await;
+    let (status, response) =
+        request(Some(server.clone()), "/v3/auth", Some(envelope.clone())).await;
     assert_eq!(status, 200, "{response}");
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(3));
     assert_eq!(
         quota_state(&pool, row.id).await.0,
         quota_before_renewal.0 - 1.0
     );
+
+    assert_eq!(
+        legacy_request(&pool, "/v1/auth", &row.key, &row.device_id)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
+    assert_eq!(
+        request(Some(server), "/v3/auth", Some(envelope)).await,
+        (200, response)
+    );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
 }
 
 #[actix_web::test]
@@ -1697,6 +1729,8 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
         .with_subscription("basic")
         .insert(&pool)
         .await;
+    assert_eq!(last_auth_version(&pool, row.id).await, None);
+    assert_eq!(last_auth_version(&pool, other.id).await, None);
     // A different active identity using the same credential must remain
     // independent when the pending sentinel mapping becomes stale.
     let proof = challenge(server.clone(), &provider, "activate").await;
@@ -1715,6 +1749,8 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
     .await;
     assert_eq!(status, 200, "{response}");
     let other_receipt = other_client.open(&provider, &response, ENROLLMENT_TYPE);
+    assert_eq!(last_auth_version(&pool, row.id).await, None);
+    assert_eq!(last_auth_version(&pool, other.id).await, Some(3));
     let proof = challenge(server.clone(), &provider, "activate").await;
     let pending = activation(&client, &proof, &row.key, Some("-"), "activate");
     let pending_envelope = client.envelope(&provider, &pending, ACTIVATION_TYPE);
@@ -1726,6 +1762,7 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
     .await;
     assert_eq!(status, 200, "{original}");
     let receipt = client.open(&provider, &original, ENROLLMENT_TYPE);
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(3));
     let installation = receipt["installation_id"].as_str().unwrap();
     assert_ne!(receipt["installation_id"], other_receipt["installation_id"]);
     assert_ne!(receipt["license_id"], other_receipt["license_id"]);
@@ -1735,12 +1772,22 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
             .0,
         200
     );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
+    assert_eq!(last_auth_version(&pool, other.id).await, Some(3));
+    assert_eq!(
+        legacy_request(&pool, "/v2/auth", &row.key, "wrong-device")
+            .await
+            .0,
+        401
+    );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
     let retry = request(Some(server.clone()), "/v3/activate", Some(pending_envelope)).await;
     assert_eq!(
         retry,
         (200, original),
         "an exact pending retry must keep its original ciphertext and expiry after adoption"
     );
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
 
     for remove_results in [false, true] {
         if remove_results {
@@ -1767,10 +1814,12 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
             recovered.get("lease").is_none(),
             "identity recovery cannot extend a lease"
         );
+        assert_eq!(last_auth_version(&pool, row.id).await, Some(1));
     }
     let (status, lease) = renewed_claims(server.clone(), &provider, &client, installation).await;
     assert_eq!(status, 200);
     assert_eq!(lease["installation_id"], installation);
+    assert_eq!(last_auth_version(&pool, row.id).await, Some(3));
     // Explicit real-device mappings still select that exact unit rather
     // than using the stale-sentinel recovery exception for another row.
     let proof = challenge(server.clone(), &provider, "recover").await;

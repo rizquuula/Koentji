@@ -190,7 +190,7 @@ async fn domain_snapshot(pool: &PgPool) -> Value {
 }
 
 #[actix_web::test]
-async fn snapshot_promotion_requires_the_installation_product_column() {
+async fn snapshot_promotion_requires_installation_product_and_last_auth_version() {
     let pool = common::fresh_pool().await;
     let material = Material::new();
     let (provider, pepper, version) = load_provider(&material.config);
@@ -202,6 +202,12 @@ async fn snapshot_promotion_requires_the_installation_product_column() {
         .await
         .unwrap();
     sqlx::query("CREATE TEMP TABLE auth_v3_installations (id text)")
+        .execute(&old_schema)
+        .await
+        .unwrap();
+    assert!(binding.promote(&old_schema).await.is_err());
+    // Schema 012 has the product but cannot record successful logins.
+    sqlx::raw_sql("DROP TABLE pg_temp.auth_v3_installations; CREATE TEMP TABLE authentication_keys (id integer)")
         .execute(&old_schema)
         .await
         .unwrap();

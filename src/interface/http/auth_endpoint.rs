@@ -27,7 +27,8 @@ use utoipa::ToSchema;
 
 use crate::application::{AuthOutcome, AuthenticateApiKey};
 use crate::domain::authentication::{
-    AuthEvent, AuthEventDecision, AuthEventSink, AuthKey, DenialReason, DeviceId, RateLimitUsage,
+    AuthEvent, AuthEventDecision, AuthEventSink, AuthKey, AuthVersion, DenialReason, DeviceId,
+    RateLimitUsage,
 };
 use crate::infrastructure::telemetry::RequestId;
 use crate::interface::http::i18n::{status_code, DenialEnvelope};
@@ -93,7 +94,7 @@ pub async fn auth_endpoint(
     handler: web::Data<Arc<AuthenticateApiKey>>,
     sink: web::Data<dyn AuthEventSink>,
 ) -> HttpResponse {
-    run_auth_request(req, body, handler, sink).await
+    run_auth_request(req, body, handler, sink, AuthVersion::V1).await
 }
 
 /// Compatibility alias for clients that still use the v2 route.
@@ -119,7 +120,7 @@ pub async fn auth_endpoint_v2(
     handler: web::Data<Arc<AuthenticateApiKey>>,
     sink: web::Data<dyn AuthEventSink>,
 ) -> HttpResponse {
-    run_auth_request(req, body, handler, sink).await
+    run_auth_request(req, body, handler, sink, AuthVersion::V2).await
 }
 
 async fn run_auth_request(
@@ -127,6 +128,7 @@ async fn run_auth_request(
     body: web::Json<AuthRequest>,
     handler: web::Data<Arc<AuthenticateApiKey>>,
     sink: web::Data<dyn AuthEventSink>,
+    version: AuthVersion,
 ) -> HttpResponse {
     // Pull the request id the middleware stashed in extensions and open a
     // span for the whole use case. Every log line emitted while this future
@@ -139,13 +141,16 @@ async fn run_auth_request(
         .map(|r| r.as_str().to_owned())
         .unwrap_or_else(|| "-".to_string());
     let span = tracing::info_span!("auth", request_id = %request_id);
-    run_auth(body, handler, sink).instrument(span).await
+    run_auth(body, handler, sink, version)
+        .instrument(span)
+        .await
 }
 
 async fn run_auth(
     body: web::Json<AuthRequest>,
     handler: web::Data<Arc<AuthenticateApiKey>>,
     sink: web::Data<dyn AuthEventSink>,
+    version: AuthVersion,
 ) -> HttpResponse {
     tracing::debug!("auth request received");
 
@@ -195,7 +200,9 @@ async fn run_auth(
 
     let usage = RateLimitUsage::new(usage_f).expect("coerced to a finite positive value");
 
-    let outcome = handler.execute(key, device, usage, now).await;
+    let outcome = handler
+        .execute_for_version(key, device, usage, now, Some(version))
+        .await;
     match outcome {
         AuthOutcome::Success { key, remaining } => {
             tracing::info!(

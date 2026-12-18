@@ -80,12 +80,13 @@ impl IssuedKeyRepository for FakeRepo {
         Ok(None)
     }
 
-    async fn consume_quota(
+    async fn consume_quota_for_version(
         &self,
         _key: &AuthKey,
         _device: &DeviceId,
         _usage: RateLimitUsage,
         _now: DateTime<Utc>,
+        _version: Option<koentji::domain::authentication::AuthVersion>,
     ) -> Result<ConsumeOutcome, RepositoryError> {
         Ok(ConsumeOutcome::Denied {
             reason: koentji::domain::authentication::DenialReason::RateLimitExceeded,
