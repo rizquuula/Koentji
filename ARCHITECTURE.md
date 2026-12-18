@@ -223,6 +223,7 @@ subscription, expiration and revocation status stay unchanged.
 | PostgreSQL state | Consistency rule |
 | --- | --- |
 | `authentication_keys`, `subscription_types`, `rate_limit_intervals` | License rows carry device, lifecycle and quota state. Subscription and interval tables supply shared configuration. |
+| `admin_key_preferences` | The session username identifies the saved Hide revoked setting. A missing row defaults to showing all keys. |
 | `security_audit_log` | [Lifecycle triggers](migrations/007_security_audit_log.sql) and v3 security events commit with their mutations. A failed required insert rolls back the transaction. An operation marker distinguishes a manual quota reset from routine consumption. |
 | `audit_log` | Application commands can publish optional dashboard history through `AuditEventPort` after a successful operation. Failure here does not undo the change. |
 | `auth_v3_license_state`, `auth_v3_installations` | The verifier, per-license authorization epoch and installation keys belong to one license row. This epoch is independent of the global manifest epoch. |
@@ -331,13 +332,16 @@ accepted configuration. Verify v1 and v2 independently.
 Test and Lint run when a pull request targeting `main` opens or reopens.
 Later revisions need manual runs. Build, E2E and Release are manual only.
 
-- For a main release, push an approved `v*.*.*` tag containing the manual
-   workflow, then run `gh workflow run release.yml --ref "$TAG"` with that
-   tag. [Release](.github/workflows/release.yml) builds the [main image](Dockerfile)
-   for Linux amd64, publishes the tag and `latest`, and creates a GitHub Release.
+- For an approved web release, match the crate version and lockfile to the
+   `v*.*.*` tag. Set `TAG` to the pushed tag and run
+   `gh workflow run release.yml --ref "$TAG"`.
+   [Release](.github/workflows/release.yml) builds the [main image](Dockerfile)
+   for Linux amd64, publishes the tag and `latest` using the `CR_PAT` repository
+   secret, and creates a GitHub Release.
 - Build the dedicated backend separately from a clean tree using
    [`Dockerfile.v3`](Dockerfile.v3) and `auth-v3-<source>`. Both builds use
    the private `ghcr.io/rizquuula/infra-ghcr-io-rizquuula-koentji` package.
+   Never publish releases to the historical public `ghcr.io/rizquuula/koentji` package.
 - Image publication and deployment are separate steps. Pin the verified
    Linux amd64 child digest in the relevant AMM manifest. Preserve
    `ghcr-regcred` for private pulls. Follow the [AMM release runbook](https://github.com/rizquuula/amm-infra/blob/main/docs/machine/procedural/koentji-release.md)
@@ -351,12 +355,15 @@ The [database harness](tests/common/db.rs) resets shared tables. Use a
 disposable PostgreSQL database and keep the serial execution configured by
 `make test-rust`. Run `make test-e2e` separately for the [browser and API suite](end2end/playwright.config.ts).
 The [unfiltered dependency audit](.github/workflows/lint.yml) is a separate
-check with a [documented outstanding finding](AGENTS.md#lint--audit).
+check. Keep the complete lockfile scan enabled without ignores. The [validation
+record](docs/auth-v3-validation.md#dependency-remediation-evidence-at-5559dc7)
+documents the retained Windows advisory RUSTSEC-2026-0443 for `actix-files`
+0.6.10. Report the failed audit separately from the Linux Docker build.
 
 | Change | Regression coverage |
 | --- | --- |
 | Legacy policy, binding or quota | [Cross-replica revocation](tests/auth_revocation_consistency.rs), [concurrent consumers](tests/postgres_issued_key_repository.rs), [quota arithmetic](tests/rate_limit_atomic.rs) |
-| Admin commands and sessions | [Lifecycle commands](tests/key_management_use_cases.rs), [transactional audit](tests/security_audit_log.rs), [cookies](tests/admin_session.rs) |
+| Admin commands and sessions | [Lifecycle commands](tests/key_management_use_cases.rs), [transactional audit](tests/security_audit_log.rs), [cookies](tests/admin_session.rs), [key list preferences](tests/key_list_preferences.rs) |
 | Schema or coexistence | [Atomic migrations](tests/migration_atomicity.rs), [lock bounds](tests/migration_runner_bounds.rs), [protocol coexistence](tests/auth_protocol_coexistence_migration.rs) |
 | V3 trust and protocol | [Runtime binding](tests/auth_v3_runtime_binding.rs), [OpenBao provider](tests/auth_v3_openbao_provider.rs), [protocol tests](tests/auth_v3_e2e.rs), [live HTTP](tests/auth_v3_live_http.rs), [independent Go client](tests/interop/auth_v3/) |
 | Telemetry and readiness | [Redaction](tests/auth_telemetry_redaction.rs), [ClickHouse sink](tests/clickhouse_sink_smoke.rs), [health endpoints](tests/health_endpoints.rs) |

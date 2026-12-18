@@ -126,7 +126,7 @@ Every non-trivial command has a target. Run `make` (or `make help`) for the full
 | `make dev`                | dev server with live reload                                                 |
 | `make migrate`            | apply pending SQL migrations                                                |
 | `make check`              | `fmt --check` + `clippy -D warnings` + `cargo test` — the safety gate       |
-| `make e2e`                | Playwright suite (admin CRUD + `/v1/auth` contract + hydration smoke)       |
+| `make test-e2e`           | Playwright suite (admin CRUD + `/v1/auth` contract + hydration smoke)       |
 | `make hash-admin-password`| print an argon2id hash for `ADMIN_PASSWORD_HASH`                            |
 | `make docker-up`          | start the full stack                                                        |
 | `make refactor-status`    | show the staged refactor checklist                                          |
@@ -157,12 +157,12 @@ end2end/                 Playwright e2e suite
 ## Testing
 
 ```bash
-make check   # fmt + clippy + unit/integration tests
-make e2e     # Playwright suite against a live server
+make check     # fmt + clippy + unit/integration tests
+make test-e2e  # Playwright suite against a live server
 ```
 
 Integration tests share one Postgres DB and coordinate via a single `reset()` helper — the `Makefile` wraps them in `--test-threads=1` so the truncate doesn't race.
 
 ## Architecture
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the bounded contexts, the `/v1/auth` hot-path flow, and the admin command model. [CLAUDE.md](CLAUDE.md) is the short, code-adjacent guide aimed at coding agents working in this repo.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, authentication flows and deployment procedures. [AGENTS.md](AGENTS.md) summarizes the rules for working in this repository.
