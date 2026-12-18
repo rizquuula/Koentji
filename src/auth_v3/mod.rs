@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::domain::authentication::RateLimitUsage;
 use crate::infrastructure::crypto::{self, CryptoError, MAX_ENVELOPE_BYTES};
+use crate::infrastructure::postgres::issued_key_repository::{save_quota, QuotaRow};
 
 /// Only an offline root-signed manifest may use this scope.
 pub(crate) const ALL_PRODUCTS: &str = "*";
@@ -260,6 +262,7 @@ pub enum V3Error {
     Unauthorized,
     Conflict,
     Limited,
+    QuotaExceeded,
     Unavailable,
     Backend,
 }
@@ -270,6 +273,7 @@ impl fmt::Display for V3Error {
             Self::Unauthorized => "Authorization denied.",
             Self::Conflict => "Request conflicts with existing state.",
             Self::Limited => "Request limit exceeded.",
+            Self::QuotaExceeded => "License quota exceeded.",
             Self::Unavailable | Self::Backend => "V3 service unavailable.",
         })
     }
@@ -281,7 +285,7 @@ impl ResponseError for V3Error {
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Conflict => StatusCode::CONFLICT,
-            Self::Limited => StatusCode::TOO_MANY_REQUESTS,
+            Self::Limited | Self::QuotaExceeded => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable | Self::Backend => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -547,12 +551,13 @@ impl V3Server {
         crypto::verify_jws(&inner, signing, typ, &signing_thumbprint)?;
 
         let mut tx = self.begin().await?;
-        let license = if let Some(installation) = &known_installation {
-            sqlx::query_as::<_, License>(LICENSE_BY_ID)
+        let (license, renewal_quota) = if let Some(installation) = &known_installation {
+            let row = sqlx::query_as::<_, RenewalLicense>(LICENSE_BY_ID)
                 .bind(installation.license_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(V3Error::Unauthorized)?
+                .ok_or(V3Error::Unauthorized)?;
+            (row.license, Some(row.quota))
         } else {
             let credential = request.license_key.as_deref().ok_or(V3Error::Invalid)?;
             let verifier = self.verifier(credential);
@@ -595,7 +600,7 @@ impl V3Server {
                     V3Error::Conflict
                 });
             }
-            rows.into_iter().next().ok_or(V3Error::Unauthorized)?
+            (rows.into_iter().next().ok_or(V3Error::Unauthorized)?, None)
         };
         let state = sqlx::query_as::<_, LicenseState>(
             "SELECT * FROM auth_v3_license_state WHERE license_id=$1 FOR UPDATE",
@@ -614,7 +619,8 @@ impl V3Server {
             sqlx::query_as::<_, Installation>("SELECT * FROM auth_v3_installations WHERE license_id=$1 AND revoked_at IS NULL FOR UPDATE")
                 .bind(license.id).fetch_optional(&mut *tx).await?
         };
-        let now = whole_seconds(database_now(&mut tx).await?);
+        let checked_at = database_now(&mut tx).await?;
+        let now = whole_seconds(checked_at);
 
         // Exact retries preserve the originally signed deadline/ciphertext.
         // Their payload hash covers exact signed bytes, including operation,
@@ -740,6 +746,21 @@ impl V3Server {
                 expires_at,
             )
         } else {
+            if request.operation == "auth" {
+                // Share the locked ledger with v1/v2. Keep full database precision
+                // for refill timing and roll back the debit on seal or audit failure.
+                let balance = renewal_quota
+                    .ok_or(V3Error::Backend)?
+                    .into_ledger()
+                    .map_err(|_| V3Error::Backend)?
+                    .remaining_after(RateLimitUsage::default_one(), checked_at)
+                    .ok_or(V3Error::QuotaExceeded)?;
+                save_quota(&mut tx, license.id, balance, checked_at).await?;
+            } else if request.operation == "activate" && installation.is_some() {
+                // Only the initial enrollment may issue a free lease. Exact retries
+                // already replayed above. A lost installation ID can use recovery.
+                return Err(V3Error::Conflict);
+            }
             if installation.is_none() {
                 sqlx::query("INSERT INTO auth_v3_license_state(license_id,public_id,credential_verifier,verifier_version,protocol_floor) VALUES($1,$2,$3,$4,1) ON CONFLICT(license_id) DO NOTHING")
                     .bind(license.id).bind(&public_id).bind(self.verifier(request.license_key.as_deref().ok_or(V3Error::Invalid)?)).bind(&self.pepper_version).execute(&mut *tx).await?;
@@ -811,8 +832,12 @@ impl V3Server {
     }
 }
 
-const LICENSE_BY_ID: &str =
-    "SELECT id,subscription,expired_at,deleted_at FROM authentication_keys WHERE id=$1 FOR UPDATE";
+const LICENSE_BY_ID: &str = "SELECT ak.id, ak.subscription, ak.expired_at, ak.deleted_at,
+            ak.rate_limit_daily, ak.rate_limit_remaining, ak.rate_limit_updated_at,
+            COALESCE(i.duration_seconds, 86400) AS window_seconds
+     FROM authentication_keys ak
+     LEFT JOIN rate_limit_intervals i ON i.id = ak.rate_limit_interval_id
+     WHERE ak.id = $1 FOR UPDATE OF ak";
 const LICENSE_BY_CREDENTIAL:&str="SELECT ak.id,ak.subscription,ak.expired_at,ak.deleted_at FROM authentication_keys ak
     WHERE (ak.key=$1 OR EXISTS(SELECT 1 FROM auth_v3_license_state s WHERE s.license_id=ak.id AND s.credential_verifier=$2 AND s.verifier_version=$3))
       AND ($4::text IS NULL OR ak.device_id=$4) ORDER BY ak.id LIMIT 2 FOR UPDATE OF ak";
@@ -904,6 +929,13 @@ impl OperationInput {
         }
         Ok(())
     }
+}
+#[derive(sqlx::FromRow)]
+struct RenewalLicense {
+    #[sqlx(flatten)]
+    license: License,
+    #[sqlx(flatten)]
+    quota: QuotaRow,
 }
 #[derive(sqlx::FromRow)]
 struct License {
@@ -1051,7 +1083,7 @@ async fn challenge(
         (status = 200, description = "Compact JWE around a signed V3Enrollment with a nested V3Lease or a signed V3Recovery without a lease", body = String, content_type = "application/jose"),
         (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
         (status = 401, description = "V3ErrorResponse JSON or signed V3Denial claims inside a compact JWE", content((V3ErrorResponse = "application/json"), (String = "application/jose"))),
-        (status = 409, description = "Request conflicts with the license mapping, challenge, or stored request", body = V3ErrorResponse),
+        (status = 409, description = "Already enrolled or conflicting license mapping, challenge, or stored request", body = V3ErrorResponse),
         (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
         (status = 429, description = "Operation request limit reached", body = V3ErrorResponse),
@@ -1074,7 +1106,7 @@ async fn activate(
     path = "/v3/auth",
     tag = "Auth v3 trial",
     summary = "Renew an installation lease",
-    request_body(content = String, content_type = "application/jose", description = "Compact JWE around V3Auth claims signed with the enrolled installation key. Use an `auth` challenge."),
+    request_body(content = String, content_type = "application/jose", description = "Compact JWE around V3Auth claims signed with the enrolled installation key. Use an `auth` challenge. Each new successful renewal costs one shared quota unit. Exact retries are free."),
     responses(
         (status = 200, description = "Compact JWE containing signed V3Lease claims", body = String, content_type = "application/jose"),
         (status = 400, description = "Invalid envelope, proof, or request context", body = V3ErrorResponse),
@@ -1082,7 +1114,7 @@ async fn activate(
         (status = 409, description = "Request conflicts with the challenge or stored request", body = V3ErrorResponse),
         (status = 413, description = "Request body exceeds 32 KiB", body = String, content_type = "text/plain"),
         (status = 415, description = "Content-Encoding header is unsupported", body = V3ErrorResponse),
-        (status = 429, description = "Operation request limit reached", body = V3ErrorResponse),
+        (status = 429, description = "Insufficient license quota or operation request limit reached", body = V3ErrorResponse),
         (status = 503, description = "V3 is disabled or unavailable", body = V3ErrorResponse),
     )
 )]

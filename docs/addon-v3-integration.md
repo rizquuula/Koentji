@@ -79,7 +79,7 @@ else:
     renew before deadline using a fresh auth challenge
 ```
 
-Renew early, for example after roughly two-thirds of the remaining verified lifetime with jitter. Serialize renewal for each installation. On a transient failure, an existing verified lease may run to its original deadline. At expiry, keep protected actions locked until fresh verification succeeds. Cold starts and verified denials lock immediately. [Response claims and expiry](auth-v3-server.md#responses-and-expiry)
+Each new successful `POST /v3/auth` costs one unit of the license quota shared with v1 and v2. Challenges, enrollment, recovery and exact retries are free. Renew early, for example after roughly two-thirds of the remaining verified lifetime with jitter. Serialize renewal for each installation. On a transient failure, an existing verified lease may run to its original deadline. At expiry, keep protected actions locked until fresh verification succeeds. Cold starts and verified denials lock immediately. [Response claims and expiry](auth-v3-server.md#responses-and-expiry)
 
 ## Handle failures and recover
 
@@ -88,8 +88,8 @@ Renew early, for example after roughly two-thirds of the remaining verified life
 | Timeout or lost response | Retry the exact same compact request when the outcome is uncertain. The server retains committed results for 10 minutes and replays the original ciphertext and expiry. Never sign again with the same `request_id`. Reusing the response cannot extend its lease. |
 | `400`, `413`, or `415` | Check the DTO, canonical JOSE wire format, body limits, and encoding. Stop retrying unchanged invalid requests. |
 | Generic JSON `401` | Treat it as an unverifiable operation failure. Preserve the installation state and require valid proof for any future grant. Only a fully verified JOSE denial supplies a signed license decision. |
-| `409` | For a stale or consumed challenge, obtain a fresh challenge and use a fresh request ID. Investigate conflicting request bytes or ambiguous license/device lookup before retrying. |
-| `429` or `503` | Use bounded backoff with jitter. A `429` is service throttling, and v3 validation uses no business quota. Limits are 600 challenges and 6,000 operations globally per minute, with 120 challenges and 600 operations per source. Clients can share a source bucket behind ingress. A `503` indicates v3 is unavailable for the current request. |
+| `409` | For an already enrolled installation, recover the ID or renew directly. For a stale or consumed challenge, obtain a fresh challenge and use a fresh request ID. Investigate conflicting request bytes or ambiguous license/device lookup before retrying. |
+| `429` or `503` | Use bounded backoff with jitter. A `429` can indicate service throttling or insufficient license quota. If renewal returns `License quota exceeded.`, wait for the quota to reset. The existing lease still expires at its original deadline. Limits are 600 challenges and 6,000 operations globally per minute, with 120 challenges and 600 operations per source. Clients can share a source bucket behind ingress. A `503` indicates v3 is unavailable for the current request. |
 
 If exact retry cannot restore a lost enrollment response, obtain a fresh `recover` challenge and send the original public JWKs with the credential re-entered by the user. Verify the recovery receipt, save the returned IDs, and call `/v3/auth` before unlocking. Recovery requires both original private keys. If either key is lost or the installation is retired, coordinate with the operator for a reset or a separate license row. [Retry and reset semantics](auth-v3-server.md#consistency-and-retries)
 

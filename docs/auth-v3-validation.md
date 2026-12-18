@@ -14,6 +14,8 @@ same eligible bound row available through v1, the v2 compatibility alias, and
 v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
 comparison reference at `b18f622`, are historical rather than the current policy.
 
+The releases recorded below predate [shared renewal quota](auth-v3-server.md#renewal-quota). Their unchanged v3 balances describe those builds.
+
 ## Production release on 17 December 2026
 
 [Koentji v0.5.0](https://github.com/rizquuula/Koentji/releases/tag/v0.5.0)

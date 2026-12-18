@@ -13,7 +13,7 @@ use std::sync::{
 
 use actix_web::{test, web, App};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use josekit::jwk::{alg::ec::EcCurve, Jwk};
 use koentji::{auth_v3::*, infrastructure::crypto};
 use serde_json::{json, Value};
@@ -232,6 +232,15 @@ fn auth_payload(challenge: &Value, installation: &str) -> Value {
     json!({"v":3,"product":challenge["product"],"aud":"koentji","operation":"auth","method":"POST","path":"/v3/auth",
         "request_id":id(),"challenge_id":challenge["challenge_id"],"client_nonce":challenge["client_nonce"],"installation_id":installation})
 }
+async fn quota_state(pool: &sqlx::PgPool, license_id: i32) -> (f64, Option<DateTime<Utc>>) {
+    sqlx::query_as(
+        "SELECT rate_limit_remaining,rate_limit_updated_at FROM authentication_keys WHERE id=$1",
+    )
+    .bind(license_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
 async fn enroll(
     pool: &sqlx::PgPool,
     server: Arc<V3Server>,
@@ -310,30 +319,29 @@ async fn products_are_concrete_and_bound_to_challenges_installations_and_retries
     for operation in ["auth", "recover", "activate"] {
         for product in [PRODUCT, OTHER_PRODUCT] {
             let proof = product_challenge(server.clone(), &provider, operation, product).await;
-            let (path, token, success_type) = if operation == "auth" {
+            let (path, token) = if operation == "auth" {
                 let payload = auth_payload(&proof, installation);
-                (
-                    "/v3/auth",
-                    client.envelope(&provider, &payload, AUTH_TYPE),
-                    LEASE_TYPE,
-                )
+                ("/v3/auth", client.envelope(&provider, &payload, AUTH_TYPE))
             } else {
                 let payload = activation(&client, &proof, &row.key, None, operation);
-                let typ = if operation == "recover" {
-                    RECEIPT_TYPE
-                } else {
-                    ENROLLMENT_TYPE
-                };
                 (
                     "/v3/activate",
                     client.envelope(&provider, &payload, ACTIVATION_TYPE),
-                    typ,
                 )
             };
             let (status, response) = request(Some(server.clone()), path, Some(token)).await;
             let claims = if product == OTHER_PRODUCT {
+                if operation == "activate" {
+                    assert_eq!(status, 409, "{response}");
+                    continue;
+                }
                 assert_eq!(status, 200);
-                client.open(&provider, &response, success_type)
+                let typ = if operation == "auth" {
+                    LEASE_TYPE
+                } else {
+                    RECEIPT_TYPE
+                };
+                client.open(&provider, &response, typ)
             } else {
                 assert_eq!(status, 401);
                 let denial = client.open(&provider, &response, DENIAL_TYPE);
@@ -344,10 +352,11 @@ async fn products_are_concrete_and_bound_to_challenges_installations_and_retries
             assert_eq!(claims["installation_id"], installation);
         }
     }
+    assert_eq!(quota_state(&pool, row.id).await.0, 5999.0);
 }
 
 #[actix_web::test]
-async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
+async fn signed_bootstrap_activation_renewal_and_recovery_charge_only_renewal() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
     let server = server(&pool, provider.clone()).await;
@@ -364,6 +373,13 @@ async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
     assert_eq!(manifest["product"], "*");
     let (builder, _, receipt) = enroll(&pool, server.clone(), &provider, &client).await;
     let installation = receipt["installation_id"].as_str().unwrap();
+    let license_id: i32 =
+        sqlx::query_scalar("SELECT license_id FROM auth_v3_installations WHERE id=$1")
+            .bind(installation)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(quota_state(&pool, license_id).await, (6000.0, None));
     assert!(
         receipt["lease"]["exp"].as_i64().unwrap() - receipt["lease"]["iat"].as_i64().unwrap()
             <= 300
@@ -386,13 +402,9 @@ async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
     );
     assert!(lease.get("license_key").is_none());
     assert!(lease.get("email").is_none());
-    let remaining: f64 =
-        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE key=$1")
-            .bind(builder.key_string())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(remaining, 6000.0);
+    let renewed_quota = quota_state(&pool, license_id).await;
+    assert_eq!(renewed_quota.0, 5999.0);
+    assert!(renewed_quota.1.is_some());
 
     // Simulate returning after the ten-minute immutable-result retention.
     sqlx::query("DELETE FROM auth_v3_results")
@@ -418,6 +430,7 @@ async fn signed_bootstrap_activation_renewal_recovery_and_no_quota_charge() {
     assert_eq!(recovered["installation_id"], installation);
     assert_eq!(recovered["requires_auth"], true);
     assert!(recovered.get("lease").is_none());
+    assert_eq!(quota_state(&pool, license_id).await, renewed_quota);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_v3_installations")
         .fetch_one(&pool)
         .await
@@ -439,7 +452,7 @@ async fn one_hundred_same_challenge_retries_have_one_effect_across_instances() {
     let b = server(&pool, provider.clone()).await;
     let c = server(&pool, provider.clone()).await;
     let client = Client::new();
-    let row = common::a_key().insert(&pool).await;
+    let row = common::a_key().with_rate_limit(1.0).insert(&pool).await;
     let ch = challenge(a.clone(), &provider, "activate").await;
     let payload = activation(&client, &ch, &row.key, Some(&row.device_id), "activate");
     let envelope = client.envelope(&provider, &payload, ACTIVATION_TYPE);
@@ -484,12 +497,38 @@ async fn one_hundred_same_challenge_retries_have_one_effect_across_instances() {
     let mut conflict = payload.clone();
     conflict["client_nonce"] = json!(id());
     let (status, _) = request(
-        Some(a),
+        Some(a.clone()),
         "/v3/activate",
         Some(client.envelope(&provider, &conflict, ACTIVATION_TYPE)),
     )
     .await;
     assert_eq!(status, 409);
+    assert_eq!(quota_state(&pool, row.id).await, (1.0, None));
+
+    let receipt = client.open(&provider, &original.unwrap(), ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    let ch = challenge(a.clone(), &provider, "auth").await;
+    let payload = auth_payload(&ch, installation);
+    let envelope = client.envelope(&provider, &payload, AUTH_TYPE);
+    let (first, second, third) = tokio::join!(
+        request(Some(a), "/v3/auth", Some(envelope.clone())),
+        request(Some(b), "/v3/auth", Some(envelope.clone())),
+        request(Some(c), "/v3/auth", Some(envelope)),
+    );
+    assert_eq!(first.0, 200, "{}", first.1);
+    assert_eq!(first, second);
+    assert_eq!(first, third);
+    assert_eq!(
+        client.open(&provider, &first.1, LEASE_TYPE)["installation_id"],
+        installation
+    );
+    assert_eq!(quota_state(&pool, row.id).await.0, 0.0);
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_v3_results WHERE operation='auth'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
 }
 
 #[actix_web::test]
@@ -770,8 +809,9 @@ async fn duplicate_credentials_keep_exact_v3_mapping_and_same_row_legacy_access(
     .await
     .unwrap();
     assert_eq!(
-        after, before,
-        "v3 renewal cannot consume either legacy quota"
+        after,
+        vec![(one.id, 5998.0), (two.id, 5999.0)],
+        "v3 renewal consumes the quota of its bound key row"
     );
     let mapping:(i32,i16)=sqlx::query_as("SELECT i.license_id,s.protocol_floor FROM auth_v3_installations i JOIN auth_v3_license_state s ON s.license_id=i.license_id WHERE i.id=$1")
         .bind(installation).fetch_one(&pool).await.unwrap();
@@ -1125,7 +1165,7 @@ async fn operator_reset_preserves_legacy_access_and_identity_then_allows_new_key
 }
 
 #[actix_web::test]
-async fn durable_audit_failure_rolls_back_enrollment_result_and_challenge() {
+async fn failed_enrollment_and_renewal_roll_back_operation_state() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
     let server = server(&pool, provider.clone()).await;
@@ -1133,16 +1173,17 @@ async fn durable_audit_failure_rolls_back_enrollment_result_and_challenge() {
     let row = common::a_key().insert(&pool).await;
     let ch = challenge(server.clone(), &provider, "activate").await;
     let payload = activation(&client, &ch, &row.key, Some(&row.device_id), "activate");
-    sqlx::raw_sql("CREATE OR REPLACE FUNCTION reject_v3_test_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rejection'; END; $$;
-        CREATE TRIGGER reject_v3_test_audit BEFORE INSERT ON security_audit_log FOR EACH ROW WHEN (NEW.event_type='AuthV3Operation') EXECUTE FUNCTION reject_v3_test_audit();")
-        .execute(&pool).await.unwrap();
+    let reject_audit = "CREATE OR REPLACE FUNCTION reject_v3_test_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rejection'; END; $$;
+        CREATE TRIGGER reject_v3_test_audit BEFORE INSERT ON security_audit_log FOR EACH ROW WHEN (NEW.event_type='AuthV3Operation') EXECUTE FUNCTION reject_v3_test_audit();";
+    let restore_audit = "DROP TRIGGER reject_v3_test_audit ON security_audit_log; DROP FUNCTION reject_v3_test_audit();";
+    sqlx::raw_sql(reject_audit).execute(&pool).await.unwrap();
     let (status, response) = request(
         Some(server.clone()),
         "/v3/activate",
         Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
     )
     .await;
-    sqlx::raw_sql("DROP TRIGGER reject_v3_test_audit ON security_audit_log; DROP FUNCTION reject_v3_test_audit();").execute(&pool).await.unwrap();
+    sqlx::raw_sql(restore_audit).execute(&pool).await.unwrap();
     assert_eq!(status, 503, "{response}");
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_v3_license_state")
         .fetch_one(&pool)
@@ -1161,15 +1202,46 @@ async fn durable_audit_failure_rolls_back_enrollment_result_and_challenge() {
             .await
             .unwrap();
     assert!(consumed.is_none());
+    let (status, response) = request(
+        Some(server.clone()),
+        "/v3/activate",
+        Some(client.envelope(&provider, &payload, ACTIVATION_TYPE)),
+    )
+    .await;
+    assert_eq!(status, 200, "{response}");
+
+    let receipt = client.open(&provider, &response, ENROLLMENT_TYPE);
+    let installation = receipt["installation_id"].as_str().unwrap();
+    let proof = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&proof, installation);
+    let envelope = client.envelope(&provider, &payload, AUTH_TYPE);
+    let quota_before_renewal = quota_state(&pool, row.id).await;
+
+    provider.fail.store(true, Ordering::SeqCst);
+    let (status, response) =
+        request(Some(server.clone()), "/v3/auth", Some(envelope.clone())).await;
+    provider.fail.store(false, Ordering::SeqCst);
+    assert_eq!(status, 503, "{response}");
+    assert_eq!(quota_state(&pool, row.id).await, quota_before_renewal);
+
+    sqlx::raw_sql(reject_audit).execute(&pool).await.unwrap();
+    let (status, response) =
+        request(Some(server.clone()), "/v3/auth", Some(envelope.clone())).await;
+    sqlx::raw_sql(restore_audit).execute(&pool).await.unwrap();
+    assert_eq!(status, 503, "{response}");
+    assert_eq!(quota_state(&pool, row.id).await, quota_before_renewal);
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_v3_results WHERE operation='auth'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 0);
+
+    let (status, response) = request(Some(server), "/v3/auth", Some(envelope)).await;
+    assert_eq!(status, 200, "{response}");
     assert_eq!(
-        request(
-            Some(server),
-            "/v3/activate",
-            Some(client.envelope(&provider, &payload, ACTIVATION_TYPE))
-        )
-        .await
-        .0,
-        200
+        quota_state(&pool, row.id).await.0,
+        quota_before_renewal.0 - 1.0
     );
 }
 
@@ -1299,6 +1371,36 @@ async fn renewed_claims(
 }
 
 #[actix_web::test]
+async fn legacy_and_renewal_cannot_both_spend_the_last_shared_unit() {
+    let pool = common::fresh_pool().await;
+    let provider = Arc::new(FixtureProvider::new());
+    let server = server(&pool, provider.clone()).await;
+    let client = Client::new();
+    let (key, _, receipt) = enroll(&pool, server.clone(), &provider, &client).await;
+    let license_id: i32 = sqlx::query_scalar(
+        "UPDATE authentication_keys SET rate_limit_remaining=1, rate_limit_updated_at=clock_timestamp()
+         WHERE key=$1 RETURNING id",
+    )
+    .bind(key.key_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let challenge = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&challenge, receipt["installation_id"].as_str().unwrap());
+    let envelope = client.envelope(&provider, &payload, AUTH_TYPE);
+    let (renewal, legacy) = tokio::join!(
+        request(Some(server), "/v3/auth", Some(envelope)),
+        legacy_request(&pool, "/v2/auth", key.key_string(), key.device_id()),
+    );
+    let remaining = quota_state(&pool, license_id).await.0;
+    match (renewal.0, legacy.0) {
+        (200, 429) => assert_eq!(remaining, 0.0),
+        (429, 200) => assert_eq!(remaining, 0.5),
+        statuses => panic!("expected only one successful consumer, got {statuses:?}"),
+    }
+}
+
+#[actix_web::test]
 async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
     let pool = common::fresh_pool().await;
     let provider = Arc::new(FixtureProvider::new());
@@ -1306,7 +1408,8 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
     let client = Client::new();
     let row = common::a_key()
         .with_subscription("basic")
-        .with_rate_limit(3.0)
+        .with_rate_limit(3.5)
+        .with_interval("hourly")
         .insert(&pool)
         .await;
     let proof = challenge(server.clone(), &provider, "activate").await;
@@ -1334,19 +1437,16 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
             "Authentication key invalid or not exists in our system."
         );
     }
-    let remaining: f64 =
-        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
-            .bind(row.id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
     assert_eq!(
-        remaining, 2.0,
+        quota_state(&pool, row.id).await.0,
+        2.5,
         "only the two valid legacy requests consume half a unit each"
     );
     let (status, lease) = renewed_claims(server.clone(), &provider, &client, installation).await;
     assert_eq!(status, 200);
     assert_eq!(lease["installation_id"], installation);
+    let quota_after_renewal = quota_state(&pool, row.id).await;
+    assert_eq!(quota_after_renewal.0, 1.5);
 
     // Coexistence cannot authorize v3 using another installation's proof.
     let proof = challenge(server.clone(), &provider, "auth").await;
@@ -1377,6 +1477,7 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
         consumed.is_none(),
         "invalid proof cannot consume the legitimate challenge"
     );
+    assert_eq!(quota_state(&pool, row.id).await, quota_after_renewal);
     assert_eq!(
         request(
             Some(server.clone()),
@@ -1387,6 +1488,8 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
         .0,
         200
     );
+    let quota_before_denials = quota_state(&pool, row.id).await;
+    assert_eq!(quota_before_denials.0, 0.5);
 
     sqlx::query("UPDATE authentication_keys SET deleted_at=statement_timestamp(),deleted_by='coexistence-test' WHERE id=$1")
         .bind(row.id).execute(&pool).await.unwrap();
@@ -1418,9 +1521,33 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
     let (status, denial) = renewed_claims(server.clone(), &provider, &client, installation).await;
     assert_eq!(status, 401);
     assert_eq!(denial["reason"], "expired");
+    assert_eq!(quota_state(&pool, row.id).await, quota_before_denials);
 
-    sqlx::query("UPDATE authentication_keys SET expired_at=NULL,rate_limit_remaining=0,rate_limit_updated_at=statement_timestamp() WHERE id=$1")
-        .bind(row.id).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE authentication_keys SET expired_at=NULL WHERE id=$1")
+        .bind(row.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let proof = challenge(server.clone(), &provider, "auth").await;
+    let payload = auth_payload(&proof, installation);
+    let envelope = client.envelope(&provider, &payload, AUTH_TYPE);
+    let (status, body) = request(Some(server.clone()), "/v3/auth", Some(envelope.clone())).await;
+    assert_eq!(status, 429);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"error":"License quota exceeded."})
+    );
+    assert_eq!(quota_state(&pool, row.id).await, quota_before_denials);
+
+    assert_eq!(
+        legacy_request(&pool, "/v1/auth", &row.key, &row.device_id)
+            .await
+            .0,
+        200,
+        "legacy can spend the final half-unit"
+    );
+    let exhausted_quota = quota_state(&pool, row.id).await;
+    assert_eq!(exhausted_quota.0, 0.0);
     for path in ["/v1/auth", "/v2/auth"] {
         let (status, body) = legacy_request(&pool, path, &row.key, &row.device_id).await;
         assert_eq!(status, 429);
@@ -1429,23 +1556,33 @@ async fn enrolled_row_keeps_legacy_policy_checks_and_v3_proof_integrity() {
             .unwrap()
             .contains("Rate limit exceeded"));
     }
+    assert_eq!(quota_state(&pool, row.id).await, exhausted_quota);
+
+    let previous_window: DateTime<Utc> = sqlx::query_scalar(
+        "UPDATE authentication_keys
+         SET rate_limit_updated_at=statement_timestamp()-interval '2 hours'
+         WHERE id=$1 RETURNING rate_limit_updated_at",
+    )
+    .bind(row.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let (status, response) = request(Some(server), "/v3/auth", Some(envelope)).await;
+    assert_eq!(status, 200, "{response}");
     assert_eq!(
-        renewed_claims(server, &provider, &client, installation)
+        client.open(&provider, &response, LEASE_TYPE)["installation_id"],
+        installation
+    );
+    let refilled_quota = quota_state(&pool, row.id).await;
+    assert_eq!(refilled_quota.0, 2.5);
+    assert!(refilled_quota.1.unwrap() > previous_window);
+    assert_eq!(
+        legacy_request(&pool, "/v2/auth", &row.key, &row.device_id)
             .await
             .0,
-        200,
-        "v3 validation remains separate from legacy transaction quota"
+        200
     );
-    let remaining: f64 =
-        sqlx::query_scalar("SELECT rate_limit_remaining FROM authentication_keys WHERE id=$1")
-            .bind(row.id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        remaining, 0.0,
-        "denials and v3 validation cannot spend or refill legacy quota"
-    );
+    assert_eq!(quota_state(&pool, row.id).await.0, 2.0);
 }
 
 #[actix_web::test]
@@ -1538,7 +1675,7 @@ async fn initial_legacy_claim_preserves_v3_but_admin_reassignment_retires_it() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(remaining, 8.0);
+    assert_eq!(remaining, 7.0);
 }
 
 #[actix_web::test]
@@ -1654,7 +1791,7 @@ async fn pending_sentinel_activation_retries_and_recovers_after_legacy_adoption(
     assert_eq!(
         rows,
         vec![
-            (row.id, "adopted-pending-device".into(), 5999.5),
+            (row.id, "adopted-pending-device".into(), 5998.5),
             (other.id, "other-real-device".into(), 6000.0)
         ]
     );

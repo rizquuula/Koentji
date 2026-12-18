@@ -256,8 +256,8 @@ async fn actual_server_process_preserves_legacy_and_serves_configured_v3() {
             .await
             .unwrap();
     assert_eq!(
-        remaining, 5999.0,
-        "v3 renewal and retry do not consume legacy quota"
+        remaining, 5998.0,
+        "one v3 renewal and its exact retry consume one unit of shared quota"
     );
     sqlx::query("UPDATE authentication_keys SET deleted_at=clock_timestamp(),deleted_by='live-test' WHERE id=$1")
         .bind(enrolled.id).execute(&pool).await.unwrap();

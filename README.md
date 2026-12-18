@@ -64,7 +64,7 @@ V3 types describe decoded claims and JOSE headers. Use a JSON body for the chall
 | --- | --- | --- | --- |
 | [v1](http://localhost:3000/quickstart?version=v1) | Key and device ID as JSON | License details and remaining quota | Deducts usage |
 | [v2](http://localhost:3000/quickstart?version=v2) | Compatibility alias of v1 | Same JSON as v1 | Shares the v1 balance |
-| [v3](http://localhost:3000/quickstart?version=v3) | Enrolled installation and signed challenge | Signed, encrypted lease valid for at most five minutes | No charge for validation |
+| [v3](http://localhost:3000/quickstart?version=v3) | Enrolled installation and signed challenge | Signed, encrypted lease valid for at most five minutes | One shared unit per successful renewal |
 
 V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://koentji.lorongdimensi.com>. Self-hosted instances need a configured provider and enabled issuance for v3.
 
@@ -92,9 +92,9 @@ V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://k
 
 Start with the [add-on integration guide](docs/addon-v3-integration.md) for first sign-in, automatic refresh, restart recovery and pilot checks. Production uses a [signed manifest](docs/auth-v3-server.md#add-on-ids-and-rollout) with `*` to accept all valid add-on IDs. Use your own concrete ID in requests. See the [web Quickstart](https://koentji.lorongdimensi.com/quickstart?version=v3) and [v3 DTOs](https://koentji.lorongdimensi.com/quickstart?version=v3&view=dto). Each license row supports one active v3 installation. Switching add-ons requires an operator reset and fresh keys. Distribute the [production public trust bundle](docs/auth-v3-production-trust.json) through your trusted release channel.
 
-Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling. Clients must never automatically fall back to v1 or v2 on failure.
+Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling or insufficient license quota for renewal. Clients must never automatically fall back to v1 or v2 on failure.
 
-See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 uses shared PostgreSQL challenge, retry, and enrollment state and issues signed and encrypted responses. V3 validation heartbeats do not consume business quota. Add-on migration is a separate step. See [validation results and release limits](docs/auth-v3-validation.md).
+See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 uses shared PostgreSQL challenge, retry, and enrollment state and issues signed and encrypted responses. Each new successful `/v3/auth` call deducts one unit from the same balance used by v1 and v2. Challenges, enrollment, recovery, failures and exact retries are free. Add-on migration is a separate step. See [validation results and release limits](docs/auth-v3-validation.md).
 
 New analytics events contain numeric identities and generated labels rather than raw credentials. Legacy success responses and existing database/history rows retain their compatibility requirements.
 

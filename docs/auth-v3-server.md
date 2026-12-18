@@ -135,6 +135,8 @@ operation and retires the active v3 installation.
 
 A renewal uses the same context fields with `operation: "auth"`, `path: "/v3/auth"`, and `installation_id`. It must omit `license_key`, `legacy_device`, and both JWKs. Its inner type is `koentji-v3-auth+jws`. The registered installation key verifies the proof; a supplied new key cannot replace it.
 
+A fresh `activate` request for an already enrolled installation with matching keys returns HTTP 409. Retry the original signed request to replay the first lease, or recover the installation ID and renew through `/v3/auth`.
+
 Recovery uses `/v3/activate`, `operation: "recover"`, a fresh challenge, the original signing/encryption public keys, and the original credential for lookup. Both keys must match the active durable enrollment. Recovery returns the same identity with `requires_auth: true` and no lease. It cannot create another slot, undo an operator reset, or reopen an expired lease.
 
 If a pending activation retry or recovery still carries `legacy_device: "-"`
@@ -157,13 +159,19 @@ The server signs each result and encrypts the signed token to the registered ins
 
 Successful lease and enrollment claims bind issuer, audience, product, operation, request ID, client nonce, challenge ID, opaque license and installation IDs, both key thumbprints, authorization epoch, issue time, and expiry. Authenticated denials bind the request context, installation, authorization epoch, reason, and deadline. Enrollment contains its first lease under `lease`. Renewal includes the subscription and a `features` array containing the same subscription label; future addon integration must define how that label maps to actual product capabilities. No lease contains a raw credential, private key, email address, or username.
 
-Lease expiry is the earlier of issue time plus 300 seconds and subscription expiry. Signed and persisted deadlines use whole Unix seconds; subscription expiry is rounded down conservatively. A database-clock check after signing prevents committing a success past the signed expiry. Recovery receipts and denials have at most 60 seconds of validity. Validation and recovery consume no business quota.
+Lease expiry is the earlier of issue time plus 300 seconds and subscription expiry. Signed and persisted deadlines use whole Unix seconds; subscription expiry is rounded down conservatively. A database-clock check after signing prevents committing a success past the signed expiry. Recovery receipts and denials have at most 60 seconds of validity.
+
+### Renewal quota
+
+Each new successful `POST /v3/auth` consumes one unit from the enrolled license row. V1 and v2 share this balance. Challenges, first enrollment, recovery, failures and exact retries cost zero. The last full unit is spendable. The next use after the configured interval since the last successful debit starts with the full allowance. Continuous use moves that deadline forward.
+
+If less than one unit is available, the server returns HTTP 429 with `{"error":"License quota exceeded."}`. It issues no lease, stores no result and leaves the challenge unused. The client can retry while the challenge is valid. A previously verified lease retains its original deadline. Public request limits can also return HTTP 429 with `{"error":"Request limit exceeded."}`.
 
 Early parse, decryption, unknown-identity, or invalid-proof errors are generic JSON errors. Their HTTP status never constitutes a signed license decision. Once proof and recipient context are known, revocation, expiry, retired installations, and binding mismatches yield signed/encrypted denials. Clients must verify every layer and request correlation before changing state.
 
 ## Consistency and retries
 
-All pods use shared primary PostgreSQL state. Authorization locks the existing license row, security metadata, installation, and challenge in that order. Admin policy updates take the same license-row lock and advance the security epoch. Explicit operator device reassignment retires the old installation. Every operation persists its immutable encrypted result and security event in the authorization transaction; no success is returned before commit.
+All pods use shared primary PostgreSQL state. Authorization locks the existing license row, security metadata, installation, and challenge in that order. Admin policy updates take the same license-row lock and advance the security epoch. Explicit operator device reassignment retires the old installation. Each signed result and its security event commit in the authorization transaction along with any quota debit. A signing or audit failure rolls back the entire transaction.
 
 Rollback must preserve the current coexistence policy, enrolled identities,
 credential verifiers, epochs, revocations, and the distinction between a first
@@ -195,7 +203,7 @@ The trial uses the connection peer IP and never trusts arbitrary forwarding head
 
 ## Verification and production gates
 
-`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; no v3 business-quota charge; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. See the validation record for the completed coexistence checks and the revision used for each packaged-image run.
+`tests/auth_v3_e2e.rs` drives actual Actix routes with real JOSE envelopes and a disposable PostgreSQL database. Its regression scope includes signed bootstrap; activation, renewal, and recovery; shared quota charging, exhaustion and refill; 100 concurrent exact retries across three service instances; conflicting retries; wrong proof and ciphertext; challenge preservation after invalid proofs; revocation/expiry/reassignment; provider and durable-audit rollback; duplicate legacy credentials; shared-row protocol coexistence; operator reset; strict parsing; shared limits and capacity. See the validation record for the completed coexistence checks and the revision used for each packaged-image run.
 
 Verify the subscription-to-capability mapping for each add-on before migration. Test that another product cannot renew or recover the installation.
 

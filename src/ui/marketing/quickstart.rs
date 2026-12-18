@@ -17,7 +17,7 @@ pub fn QuickstartPage() -> impl IntoView {
     let versions = [
         ("v1", "Key + device", "JSON · Uses quota"),
         ("v2", "Alias of v1", "JSON · Same quota"),
-        ("v3", "Opt-in pilot", "Lease · No quota charge"),
+        ("v3", "Opt-in pilot", "Lease · 1 unit per renewal"),
     ];
     view! {
         <Layout active_tab="quickstart" require_auth=false>
@@ -203,7 +203,7 @@ fn LeaseGuide() -> impl IntoView {
             <p class="guide-notice"><strong>"Live production pilot."</strong>
                 " The pilot runs at "<a href="https://koentji.lorongdimensi.com/">"koentji.lorongdimensi.com"</a>
                 ". For self-hosted deployments, confirm that the operator has enabled v3."</p>
-            <p>"The customer enters a license key on first use. After enrollment, the add-on renews access with its installation keys. Validation and recovery consume no business quota."</p>
+            <p>"The customer enters a license key on first use. After enrollment, the add-on renews access with its installation keys. Each successful renewal costs one unit of the quota shared with v1 and v2. Challenges, enrollment, recovery and exact retries are free."</p>
             <p>"Replace "<code>"example-addon"</code>" in the examples with your add-on ID. Each license row supports one active installation. Switching add-ons requires an operator reset and fresh keys."</p>
             <p>"Ship the trusted root public key and minimum manifest epoch with your add-on. For the production pilot, use the "
                 <a href="https://github.com/rizquuula/Koentji/blob/main/docs/auth-v3-production-trust.json">"public trust bundle in the Koentji repository"</a>
@@ -256,8 +256,10 @@ fn LeaseGuide() -> impl IntoView {
                     ". The receipt restores the same installation ID. Call "<code>"/v3/auth"</code>" for a new lease."</dd>
                 <dt>"401 Unauthorized"</dt>
                 <dd>"Only a verified, signed and encrypted denial establishes a license decision. Generic JSON errors can also return 401."</dd>
+                <dt>"409 Conflict"</dt>
+                <dd>"If the installation is already enrolled, recover its ID or renew directly. For a stale challenge, get a new challenge and request ID."</dd>
                 <dt>"429 Too Many Requests"</dt>
-                <dd>"The service is throttling requests. The license quota is unaffected."</dd>
+                <dd>"The service is throttling requests or the license has less than one unit available. Back off and retry. Quota refills after the configured interval since the last successful use."</dd>
                 <dt>"503 Unavailable"</dt>
                 <dd>"Retry with increasing delays and jitter. Never extend a lease locally. Ask the customer to try again when the service is available."</dd>
             </dl>

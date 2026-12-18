@@ -119,17 +119,9 @@ impl IssuedKeyRepository for PostgresIssuedKeyRepository {
                 remaining,
                 updated_at,
             } => {
-                sqlx::query(
-                    "UPDATE authentication_keys
-                     SET rate_limit_remaining = $2, rate_limit_updated_at = $3
-                     WHERE id = $1",
-                )
-                .bind(current.id.value())
-                .bind(remaining.value())
-                .bind(updated_at)
-                .execute(&mut *tx)
-                .await
-                .map_err(backend)?;
+                save_quota(&mut tx, current.id.value(), remaining, updated_at)
+                    .await
+                    .map_err(backend)?;
                 current.rate_limit.remaining = remaining;
                 current.rate_limit.last_updated_at = Some(updated_at);
                 tx.commit().await.map_err(backend)?;
@@ -444,6 +436,26 @@ fn domain_to_backend(e: DomainError) -> RepositoryError {
     RepositoryError::Backend(format!("stored row failed value-object parse: {:?}", e))
 }
 
+/// Persist the decision in the caller's transaction under the existing key lock.
+pub(crate) async fn save_quota(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i32,
+    remaining: RateLimitAmount,
+    updated_at: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE authentication_keys
+         SET rate_limit_remaining = $2, rate_limit_updated_at = $3
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(remaining.value())
+    .bind(updated_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Wire row — the raw columns we pull back before re-assembling the
 /// domain aggregate. Keeping this private so the `#[derive(FromRow)]`
 /// never leaks onto an `IssuedKey`.
@@ -453,14 +465,31 @@ struct IssuedKeyRow {
     key: String,
     device_id: String,
     subscription: Option<String>,
-    rate_limit_daily: f64,
-    rate_limit_remaining: f64,
-    rate_limit_updated_at: Option<DateTime<Utc>>,
+    #[sqlx(flatten)]
+    quota: QuotaRow,
     expired_at: Option<DateTime<Utc>>,
     deleted_at: Option<DateTime<Utc>>,
     username: Option<String>,
     email: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct QuotaRow {
+    rate_limit_daily: f64,
+    rate_limit_remaining: f64,
+    rate_limit_updated_at: Option<DateTime<Utc>>,
     window_seconds: i64,
+}
+
+impl QuotaRow {
+    pub(crate) fn into_ledger(self) -> Result<RateLimitLedger, DomainError> {
+        Ok(RateLimitLedger {
+            daily: RateLimitAmount::new(self.rate_limit_daily)?,
+            remaining: RateLimitAmount::new(self.rate_limit_remaining)?,
+            window: RateLimitWindow::from_seconds(self.window_seconds)?,
+            last_updated_at: self.rate_limit_updated_at,
+        })
+    }
 }
 
 impl IssuedKeyRow {
@@ -471,10 +500,6 @@ impl IssuedKeyRow {
             Some(s) => Some(SubscriptionName::parse(s)?),
             None => None,
         };
-        let daily = RateLimitAmount::new(self.rate_limit_daily)?;
-        let remaining = RateLimitAmount::new(self.rate_limit_remaining)?;
-        let window = RateLimitWindow::from_seconds(self.window_seconds)?;
-
         let is_free_trial = subscription
             .as_ref()
             .is_some_and(|s| s.as_str().eq_ignore_ascii_case("free"));
@@ -484,12 +509,7 @@ impl IssuedKeyRow {
             key,
             device_id,
             subscription,
-            rate_limit: RateLimitLedger {
-                daily,
-                remaining,
-                window,
-                last_updated_at: self.rate_limit_updated_at,
-            },
+            rate_limit: self.quota.into_ledger()?,
             expired_at: self.expired_at,
             revoked_at: self.deleted_at,
             is_free_trial,

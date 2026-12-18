@@ -49,6 +49,23 @@ pub struct RateLimitLedger {
 }
 
 impl RateLimitLedger {
+    /// All protocols share the same cap and reset interval. The final unit is spendable.
+    pub(crate) fn remaining_after(
+        &self,
+        usage: RateLimitUsage,
+        now: DateTime<Utc>,
+    ) -> Option<RateLimitAmount> {
+        let available = if self.window_has_elapsed(now) {
+            self.daily
+        } else {
+            self.remaining
+        };
+        if self.daily.value() < usage.value() || available.value() < usage.value() {
+            return None;
+        }
+        RateLimitAmount::new(available.value() - usage.value()).ok()
+    }
+
     /// Has the current window elapsed as of `now`? If yes, the next
     /// consume resets `remaining` to `daily - usage` instead of
     /// decrementing.
@@ -107,32 +124,14 @@ impl IssuedKey {
             }
         }
 
-        // Deny when usage exceeds the daily cap, or when inside an
-        // active window the current remaining is less than usage. The
-        // last slot is consumable (remaining == usage → Allowed, new
-        // remaining = 0).
-        if self.rate_limit.daily.value() < usage.value() {
-            return AuthDecision::Denied {
+        match self.rate_limit.remaining_after(usage, now) {
+            Some(remaining) => AuthDecision::Allowed {
+                remaining,
+                updated_at: now,
+            },
+            None => AuthDecision::Denied {
                 reason: DenialReason::RateLimitExceeded,
-            };
-        }
-
-        let window_elapsed = self.rate_limit.window_has_elapsed(now);
-        if !window_elapsed && self.rate_limit.remaining.value() < usage.value() {
-            return AuthDecision::Denied {
-                reason: DenialReason::RateLimitExceeded,
-            };
-        }
-
-        let new_remaining_value = if window_elapsed {
-            self.rate_limit.daily.value() - usage.value()
-        } else {
-            self.rate_limit.remaining.value() - usage.value()
-        };
-
-        AuthDecision::Allowed {
-            remaining: RateLimitAmount::literal(new_remaining_value),
-            updated_at: now,
+            },
         }
     }
 

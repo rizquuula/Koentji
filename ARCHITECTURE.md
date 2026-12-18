@@ -128,8 +128,10 @@ cannot extend a lease.
   concrete ID in both `product` and `aud`.
 - A license row supports one active v3 installation. [Migration 010](migrations/010_auth_protocol_coexistence.sql)
   keeps `protocol_floor` at 1. Enrollment leaves eligible v1/v2 access and
-  the legacy quota intact. V3 uses separate abuse limits and consumes no
-  business quota.
+  the balance intact. Each new successful `/v3/auth` renewal consumes one unit
+  from that row using the same quota ledger and database lock as v1/v2.
+  The charge commits with the encrypted result. Challenges, recovery and
+  exact retries are free. Public request limits apply separately.
 - A first legacy claim of the unbound device preserves the installation.
   The legacy writer marks this claim inside the transaction so the database
   can distinguish it from an explicit reassignment, which retires the
