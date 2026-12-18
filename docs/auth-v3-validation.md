@@ -1,18 +1,23 @@
 # Auth v3 validation and deployment record
 
-Validation record updated on 18 December 2026 (Asia/Jakarta). The completed dependency-remediation runs below finished on 2 December UTC; coexistence verification completed on 3 December UTC. Original source baseline: `07f65c7c217a`.
-Server implementation baseline before dependency remediation: `1ea6b76`.
-Implementation branch: `codex/auth-v3-security`, in the isolated worktree at
-`/Users/rizquuula/Playground/Koentji-auth-v3`. The original checkout remains at
-`/Users/rizquuula/Playground/Koentji`.
+**Production on 18 December 2026 (Asia/Jakarta)**
 
-This evidence covers the Koentji server implementation and its production
-foundation deployment and the separate v3 activation. Add-on migration remains
-a separate decision. Historical sections below retain the results and limits of each
-earlier milestone. The policy updated on 3 December 2026 keeps the
-same eligible bound row available through v1, the v2 compatibility alias, and
-v3 after enrollment. The earlier exclusivity behavior at `5559dc7`, and its
-comparison reference at `b18f622`, are historical rather than the current policy.
+The [web deployment](#saved-key-visibility-on-18-december-2026) runs v0.8.0.
+The independent issuer serves v3 from `ed8a154f32f5`. Eligible keys can use
+v1, v2 and v3. Each successful new renewal costs one shared quota unit.
+See the [production topology](../ARCHITECTURE.md#production-topology)
+and [current server contract](auth-v3-server.md) for operating guidance.
+
+| Question | Evidence |
+| --- | --- |
+| What changed in the web app? | [Saved visibility](#saved-key-visibility-on-18-december-2026) and [API version badges](#api-key-badges-on-18-december-2026) |
+| When did renewals start consuming quota? | [Device reset and shared quota](#device-controls-and-shared-quota-on-18-december-2026) |
+| When did production start serving v3? | [Pilot activation](#production-pilot-on-14-december-2026) and [add-on scope](#production-release-on-17-december-2026) |
+| Which earlier checks still apply? | [Coexistence](#current-coexistence-policy-verified), [dependency audit](#dependency-remediation-evidence-at-5559dc7) and [release limits](#release-limits) |
+| How do I repeat the server checks? | [Reproduction](#reproduction) |
+
+Results below describe the named build and date. Historical file names
+under `.plans/` refer to local evidence outside the repository.
 
 ## Saved key visibility on 18 December 2026
 
@@ -164,14 +169,13 @@ The same synthetic license retained exact v1/v2 quota before and after enrollmen
 (100 → 98 → 96). Wrong-device, over-quota, expired and revoked checks passed.
 All test credentials and installations were retired. No customer was enrolled.
 
-To roll back, remove the dedicated Ingress and stop only the v3 backend. Keep
-the SQL registry, license state, signer storage and verified provider generation.
-Follow the [AMM recovery procedure](https://github.com/rizquuula/amm-infra/blob/main/docs/machine/procedural/koentji-v3-renewal.md).
-The original deployment record below describes the previous state.
+The pilot rollback plan called for removing the dedicated Ingress and stopping only the v3 backend.
+For image rollback or a full shutdown, follow the [current recovery procedure](../ARCHITECTURE.md#backups-and-recovery).
+Preserve the SQL registry, license state, signer storage and verified provider generation.
 
 ## Production foundation deployed: 7 December 2026
 
-Release `v0.3.0`, source `957878541cf996dbcbae4b8c62ad40c0bb300802`, is deployed
+Release `v0.3.0`, source `957878541cf996dbcbae4b8c62ad40c0bb300802`, was deployed
 with three Ready replicas, one per node. The
 [source Test workflow](https://github.com/rizquuula/Koentji/actions/runs/47832002716)
 and [Release workflow](https://github.com/rizquuula/Koentji/actions/runs/47832045043)
@@ -222,14 +226,12 @@ A separate Python-user-agent HTTPS probe received Cloudflare 403 responses.
 That edge-policy response is not a valid measure of origin availability and
 is excluded from the 102/102 availability result.
 
-Migration 011 is applied. Production has zero v3 license-state rows,
-installations and manifest-registry rows. Epoch-1 ciphertext/public v3
-configuration is published, while `AUTH_V3_PROVIDER=disabled` and
-`AUTH_V3_ISSUANCE_ENABLED=false` remain explicit. The production OpenBao and R2
-checks establish the foundation and a fenced recovery exercise, not completed
-v3 activation. Manifest-renewal operation and recovery-material custody remain
-pending. The protected restored authority was isolated and was not used by
-application/browser tests. No addon migration has begun.
+At this stage, migration 011 had been applied and production had zero
+v3 license-state, installation and manifest-registry rows. Epoch 1 had
+been published with both v3 switches off. Manifest renewal and custody
+were pending. The restored authority stayed isolated from application
+tests. The [14 December pilot](#production-pilot-on-14-december-2026)
+subsequently enabled issuance on a separate backend.
 
 The user explicitly skipped administrator MFA for this deployment and accepted
 use of the existing R2 credential. MFA is therefore not represented as a
@@ -376,7 +378,7 @@ startup test. Rustfmt and Clippy with warnings denied passed. The previous
 packaged API/browser and Go runs below remain recorded evidence from their stated
 revisions, not new executions of those suites for this milestone.
 
-An additional read-only logical snapshot of the current production schema 006
+An additional read-only logical snapshot of the then-deployed schema 006
 was streamed directly into an isolated tmpfs PostgreSQL 18.6 container; customer
 rows, credentials, SQL dumps and app logs were not printed or saved as host
 artifacts. The actual new migration binary applied 007–011 as the non-superuser
@@ -415,6 +417,10 @@ Sanitized local evidence is under ignored `.plans/production-*.log`,
 
 ## Current coexistence policy: verified
 
+The tests in this section ran on 3 December 2026 UTC. They verified access
+across versions before [renewal charges](auth-v3-server.md#renewal-quota)
+and the combined dashboard reset were introduced.
+
 V3 enrollment preserves legacy credential access. Legacy calls still enforce
 device binding, license revocation, expiry, and business quota. V3 requests
 retain their JOSE proof, challenge, replay, provider, and lease controls, but
@@ -425,9 +431,11 @@ downgrade after a failed v3 call.
 Forward migration 010 changes the compatibility metadata `protocol_floor` to 1
 without removing identities, epochs, or verifiers. A first legacy claim of an
 enrolled `-` sentinel preserves its v3 installation and keys; an explicit
-operator device reassignment still retires the v3 installation. An operator
-installation reset affects v3 only; license-row revocation disables every
-protocol. The existing raw-credential rotation guard remains in force.
+operator device reassignment still retires the v3 installation.
+The installation reset used in this trial affected only v3.
+The current [Reset Device action](../ARCHITECTURE.md#key-changes-and-history)
+clears both bindings. License revocation blocks new grants on every
+protocol. The raw-credential rotation guard remains in force.
 
 A pending activation retry or recovery with the old `legacy_device: "-"` may
 resolve only a unique active enrollment, using the valid credential and both
@@ -452,7 +460,7 @@ The coexistence-stage local image was `koentji:coexistence-candidate`, image ID
 `sha256:57580f4b216914f45f4dde37aac4da7b56115fcc846944a8b1c863f8a770d068`;
 its build records image configuration
 `sha256:303e620efb8a2fb00c580d1d21809709ed2b0288db5211512e3d334088805d23`.
-The non-root runtime applied migration010 and became healthy. One synthetic
+The non-root runtime applied migration 010 and became healthy. One synthetic
 bound row completed this exact sequence: v1/v2 success (remaining 999/998),
 independent Go v3 activation/renewal/exact retry, then v1/v2 success
 (remaining 997/996). V3 retained one active installation and floor 1; it did not
@@ -526,8 +534,8 @@ Two unmaintained warnings remain visible:
 [`chrono` 0.4.45 / RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
 and [`paste` 1.0.15 / RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436.html).
 Neither warning is claimed as remediated. Compared with the earlier report of
-35 vulnerabilities after its exceptions, the current full scan reports one
-without any ignores. This is a reduction in findings, not a clean full audit.
+35 vulnerabilities after its exceptions, the full scan at `5559dc7` reported
+one without any ignores. The audit still failed.
 
 The remediated local image ID is
 `sha256:4e0bb7b40c356b970b097056b76e77b3c4dac78060c462bc5b6f65f8bf253b1f`;
@@ -548,6 +556,11 @@ an unattended refresh. Browser tests use the app container's network namespace
 and loopback so clipboard APIs receive a trusted local context.
 
 ## Historical server-trial evidence
+
+The original trial on branch `codex/auth-v3-security` started at
+`07f65c7c217a`. The server baseline was `1ea6b76`. The remediation build
+`5559dc7` and its comparison reference `b18f622` predate the coexistence
+policy verified on 3 December.
 
 | Historical check at `1ea6b76` | Recorded result |
 | --- | --- |
@@ -583,51 +596,57 @@ test trust file. The offline root private key was not loaded by the server.
 
 ## Reproduction
 
-Use the test harness only with a disposable database. The maintenance URL must
-be reachable from the container. The project instructions require the
-`rust:1.91-bookworm` builder:
+For the current checkout, use the [verification guide](../ARCHITECTURE.md#verification-guide)
+and [browser suite setup](../end2end/README.md). To repeat the Rust server
+tests in Docker, start a disposable PostgreSQL instance from the repository
+root. The harness creates its own test databases and resets their tables.
+
+```sh
+docker network create koentji-auth-v3-test
+docker run -d --rm --name koentji-auth-v3-postgres --network koentji-auth-v3-test \
+  -e POSTGRES_USER=koentji -e POSTGRES_PASSWORD=koentji postgres:16-alpine
+docker exec koentji-auth-v3-postgres pg_isready -h 127.0.0.1 -U koentji -d postgres
+```
+
+Repeat the last command until PostgreSQL accepts connections, then run
+the suite. The optional ClickHouse smoke test requires a separate disposable
+ClickHouse instance.
 
 ```sh
 docker run --rm --network koentji-auth-v3-test \
   -e KOENTJI_TEST_MAINTENANCE_URL=postgres://koentji:koentji@koentji-auth-v3-postgres:5432/postgres \
   -v "$PWD":/app -v koentji-auth-v3-cargo:/usr/local/cargo \
-  -v koentji-auth-v3-rustup:/usr/local/rustup \
   -v koentji-auth-v3-target:/app/target -w /app rust:1.91-bookworm \
   cargo test --locked -j 2 --features ssr -- --test-threads=1
-
-docker buildx build --platform linux/amd64 --load -t koentji:dependency-candidate .
 ```
 
-See [server setup and protocol](auth-v3-server.md) and
-[cryptographic profile and Go consumer](auth-v3-crypto-profile.md) for trial
-configuration and independent interoperability commands. The Rust test harness
-creates its own test database; it must not target a production cluster.
+Remove the disposable server and network after the run. The two named
+build volumes remain available for subsequent builds.
+
+```sh
+docker stop koentji-auth-v3-postgres
+docker network rm koentji-auth-v3-test
+```
+
+See the [isolated provider trial](auth-v3-server.md#running-the-isolated-file-provider-trial)
+and [independent Go client](auth-v3-crypto-profile.md#independent-go-consumer-against-the-running-server)
+for protocol checks. To build the web image locally for Linux amd64, run
+`docker buildx build --platform linux/amd64 --load -t koentji:local .`.
 
 ## Release limits
 
-The current platform-unfiltered RustSec scan remains failing because of the
-explicitly retained `actix-files` finding described above. CI shows the full
-result, with no RSA/h2 ignores and no new advisory suppression. The two
-unmaintained warnings also remain visible.
-
-The dependency-remediation stage recorded 170 passing Playwright cases (37 per legacy route plus
-96 UI cases) and explicitly executes the otherwise ignored ClickHouse smoke
-test. Those runs predate the new coexistence requirement and do not prove it.
-The original 306-pass record also remains historical. The root npm lockfile is
-unchanged; four npm notices from the earlier image build are outside this Rust
-advisory remediation. The separate E2E npm installation currently audits clean.
-
-Historical raw credentials and analytics labels were not rewritten or deleted.
-The production OpenBao/TLS/Kubernetes-auth and fenced snapshot-restore results
-are recorded above; v3 issuance remains disabled pending the manifest-renewal
-choice and recovery-material custody. These results do not establish every
-rotation/failover case, ingress source policy and measured limit, operator-reset
-authorization, or the later addon storage/lease enforcement. The user explicitly
-skipped administrator MFA for this deployment. Administrator origin and
-reauthentication controls are not claimed as newly completed. Stateless admin
-cookies still do not provide server-side revocation of copied cookies or a
-server-enforced session lifetime.
-
-The experimental file provider remains disabled by default and is refused in
-the production cookie posture. Its issuance fence and manifest pin apply at
-startup; they do not replace coordinated multi-pod incident controls.
+- **Dependencies.** The full audit still reports the retained Windows
+  `actix-files` advisory. See the [remediation evidence](#dependency-remediation-evidence-at-5559dc7)
+  for the original audit and warnings. Earlier browser test counts apply
+  only to their recorded revisions.
+- **Production coverage.** The pilot verified issuance and scheduled manifest
+  renewal. Its results do not establish every failover, key rotation, ingress
+  limit or add-on's local storage and lease behavior. Client rollout and
+  verification are separate [integration steps](addon-v3-integration.md).
+- **Administration.** The deployment did not add administrator MFA, origin
+  checks or reauthentication. [Stateless cookies](../ARCHITECTURE.md#admin-access)
+  have no server-side session lifetime or revocation of copied cookies.
+  Historical credentials and analytics labels were left untouched.
+- **Local trials.** The experimental file provider defaults to disabled and
+  is refused with secure cookies. For production issuance and recovery use
+  the [dedicated issuer procedure](../ARCHITECTURE.md#backups-and-recovery).

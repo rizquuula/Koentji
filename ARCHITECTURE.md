@@ -6,6 +6,8 @@ Koentji serves two authentication protocols and an administrative UI on
 release can roll out independently of v3. A change to the shared license
 schema or revocation policy needs verification across all three API versions.
 
+[Topology](#production-topology) · [Code map](#bounded-contexts-and-code-boundaries) · [Web app](#web-application) · [Operations](#operations) · [Release](#build-and-release) · [Tests](#verification-guide)
+
 ## Production topology
 
 As of 18 December 2026, Traefik selects the backend by path in the RKE2
@@ -38,8 +40,8 @@ the `koentji-auth-v3` Ingress sends valid v3 requests to the disabled
 handler, which returns 503. Clients must choose their protocol explicitly.
 
 See the [AMM manifests](https://github.com/rizquuula/amm-infra/tree/main/manifests/koentji)
-for the image digests and routing rules, and the [pilot validation record](docs/auth-v3-validation.md)
-for the coexistence and rollback checks.
+for image digests and routing rules. The [deployment record](docs/auth-v3-validation.md)
+lists release checks and rollback results by date.
 
 ## Bounded contexts and code boundaries
 
@@ -61,7 +63,7 @@ so changes there also need integration tests against PostgreSQL.
 
 `POST /v1/auth` and `POST /v2/auth` share `run_auth_request`. The v2 route
 is a compatibility alias. Both preserve the same success envelope and
-bilingual denial messages. See the [public examples](README.md#public-api)
+bilingual denial messages. See the [request example and HTTP status codes](README.md#public-api)
 and [OpenAPI document](https://koentji.lorongdimensi.com/api-docs/openapi.json).
 
 1. The adapter reads `auth_key`, `auth_device` and optional `rate_limit_usage`.
@@ -81,19 +83,10 @@ and [OpenAPI document](https://koentji.lorongdimensi.com/api-docs/openapi.json).
    in between. A claim never creates a license.
 
 The unique constraint covers `(key, device_id)`. Several rows can share a
-credential. A concurrent administrative update and a quota consume serialize
-on the same row. A consume after a committed revoke sees the revoke, even on
-a different replica with a stale Moka entry. The process-local cache cannot
-authorize a request. The success path also avoids writing a stale snapshot
-back after a concurrent eviction.
-
-| HTTP status | Legacy outcome |
-| --- | --- |
-| 200 | Authorized and quota charged |
-| 400 or 413 | Invalid JSON or content type, or body too large |
-| 401 | Unknown key, device mismatch, revoked, expired or trial ended |
-| 429 | Insufficient business quota |
-| 500 | Backend failure |
+credential. Administrative updates and quota debits lock the same row.
+After a revocation commits, every replica rejects new requests, even with
+a stale Moka entry. The process-local cache cannot authorize a request.
+Successful requests also avoid restoring a stale snapshot after eviction.
 
 ## Auth v3 production pilot
 
@@ -332,6 +325,12 @@ accepted configuration. Verify v1 and v2 independently.
 Test and Lint run when a pull request targeting `main` opens or reopens.
 Later revisions need manual runs. Build, E2E and Release are manual only.
 
+The web binary owns [schema migrations](migrations/). Before promoting the
+issuer, verify [product binding](docs/auth-v3-server.md#upgrading-an-issuer-that-predates-product-binding)
+and [version tracking](migrations/013_last_auth_version.sql) are in place.
+The web app also needs [migration 014](migrations/014_admin_key_preferences.sql)
+to save **Hide revoked**. Preserve the schema and saved state on rollback.
+
 - For an approved web release, match the crate version and lockfile to the
    `v*.*.*` tag. Set `TAG` to the pushed tag and run
    `gh workflow run release.yml --ref "$TAG"`.
@@ -353,7 +352,10 @@ Later revisions need manual runs. Build, E2E and Release are manual only.
 Use [`make check`](Makefile) for formatting, Clippy and Rust tests.
 The [database harness](tests/common/db.rs) resets shared tables. Use a
 disposable PostgreSQL database and keep the serial execution configured by
-`make test-rust`. Run `make test-e2e` separately for the [browser and API suite](end2end/playwright.config.ts).
+`make test-rust`. The [Docker instructions](docs/auth-v3-validation.md#reproduction)
+isolate the Rust suite. Follow the [browser and API setup](end2end/README.md)
+before running `make test-e2e` separately.
+
 The [unfiltered dependency audit](.github/workflows/lint.yml) is a separate
 check. Keep the complete lockfile scan enabled without ignores. The [validation
 record](docs/auth-v3-validation.md#dependency-remediation-evidence-at-5559dc7)

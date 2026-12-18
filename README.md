@@ -1,74 +1,115 @@
 # Koentji
 
-API key management dashboard and authentication service. Issues, manages, and revokes API keys with subscription tiers and configurable rate limits. External applications authenticate their users through the compatible legacy endpoints `POST /v1/auth` and `POST /v2/auth`. The opt-in v3 pilot authenticates installations using signed challenges and encrypted leases.
+Koentji manages API keys, device bindings, subscriptions and usage quotas.
+The Rust web app serves the Leptos dashboard and the v1/v2 JSON API.
+A separate production service issues signed, encrypted v3 leases.
 
-The main Rust binary serves the admin dashboard (Leptos SSR + WASM hydration) and legacy authentication APIs. Production runs v3 on a dedicated Rust backend.
+[Quick start](#quick-start) · [Public API](#public-api) · [Testing](#testing) · [Architecture](ARCHITECTURE.md) · [Release record](docs/auth-v3-validation.md)
 
 ## Stack
 
-- **Backend**: Rust · Actix-Web · SQLx
-- **Frontend**: [Leptos](https://leptos.dev) (SSR + WASM) · TailwindCSS
-- **Database**: PostgreSQL (migrations embedded via `build.rs`)
-- **Analytics store**: ClickHouse (migrations embedded via `build.rs`)
-- **Auth snapshots**: advisory Moka cache; authorization always checks current PostgreSQL state
+Actix Web serves the Leptos UI with server-side rendering, WebAssembly
+hydration and Tailwind CSS. SQLx connects to PostgreSQL for license and
+quota decisions. Moka caches snapshots. ClickHouse stores optional analytics.
 
 ## Quick start
 
 ### Try the UI with sample data
 
-Run `make mock` and open [the local dashboard](http://127.0.0.1:17431/dashboard).
-The preview opens directly with 36 fictional keys. You can also visit [the landing page](http://127.0.0.1:17431/)
-or [the sign-in screen](http://127.0.0.1:17431/login) with its prefilled sample account.
-The mock redirects `/docs/` to the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
-Its examples are read-only and require no authentication service.
+Run `make mock` and open the [sample dashboard](http://127.0.0.1:17431/dashboard).
+The first build needs Docker, Node.js, npm and internet access. The preview
+runs entirely in the browser with 36 fictional keys and simulated analytics.
+Use fictional data only.
+Edits survive reloads in the same tab. **Mock · Reset** restores the sample data.
 
-- Try key creation, editing, revocation, quota resets, subscription tiers and rate limits.
-  Changes survive reloads in the current tab. Choose **Mock · Reset** in the toolbar
-  to restore the sample workspace. Use fictional data only.
-- The real Leptos screens run in the browser. Analytics uses simulated traffic.
-  API Docs opens Quickstart because the preview has no live API or Swagger server.
-- The first build needs Node.js, npm, Docker and internet access for build tools.
-  It skips `.env`, PostgreSQL, ClickHouse and the application server. No real credentials are needed.
-- After the build, `make mock-serve` or `node tmp/mock/serve.mjs` serves the cached files
-  offline using Node alone. To use another port, run `MOCK_PORT=17432 make mock-serve`.
-  Press Ctrl+C to stop. Use `make mock` after source changes or `make mock-build` to force a rebuild.
+The preview has no live API. **API Docs** opens the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
+Use `make mock-serve` to reuse the cached bundle offline, or
+`MOCK_PORT=17432 make mock-serve` to change ports. Run `make mock` after
+editing the source and `make mock-build` to force a rebuild.
 
-The `mock` Cargo feature selects browser-local data only in a standalone client build.
-Server and hydration builds always use the regular services.
+### Start PostgreSQL for local development
+
+Use a clean checkout and local test credentials. The Docker and live-reload
+paths below share this database. Run these commands once from the project root.
+
+```sh
+test -f .env || cp .env.example .env
+docker network create koentji-dev
+docker run -d --name koentji-dev-db --network koentji-dev --network-alias db \
+  -p 127.0.0.1:5432:5432 -v koentji-dev-data:/var/lib/postgresql/data \
+  -e POSTGRES_USER=koentji -e POSTGRES_PASSWORD=koentji \
+  -e POSTGRES_DB=koentjilab postgres:16-alpine
+docker exec koentji-dev-db pg_isready -h 127.0.0.1 -U koentji -d koentjilab
+```
+
+Repeat the last command until PostgreSQL reports `accepting connections`.
+On later runs, start the existing container with `docker start koentji-dev-db`.
+
+> **Fresh database setup**
+> Let Koentji apply [migrations](migrations/) and record them in
+> `schema_migrations`. The current [Compose file](docker-compose.yml) mounts
+> the same SQL files into PostgreSQL's initialization directory. On an empty
+> volume this can make startup fail with a duplicate column. The commands
+> above avoid that mount. Preserve any existing database before troubleshooting.
 
 ### With Docker (recommended)
 
-```bash
-cp .env.example .env          # adjust values as needed
-make docker-up                # starts app + db
+Build the web image from this checkout. Inside the Docker network PostgreSQL
+is reachable at `db`. The example environment uses `localhost` for host builds.
+
+```sh
+docker build -t koentji:local .
+docker run --rm --name koentji-dev-web --network koentji-dev \
+  -p 127.0.0.1:3000:3000 --env-file .env \
+  -e DATABASE_URL=postgres://koentji:koentji@db:5432/koentjilab koentji:local
 ```
+
+Open [Sign in](http://127.0.0.1:3000/login) with the local admin credentials
+in `.env`. Check [readiness](http://127.0.0.1:3000/readyz) if startup stalls.
+The default local server returns HTTP 503 for valid v3 requests. Analytics
+requires a separate ClickHouse instance reachable from the web container.
 
 ### Local development
 
-```bash
-cp .env.example .env
-make docker-up-db             # just the DB
-make migrate                  # run pending SQL migrations
-make dev                      # cargo leptos watch + tailwind
+For live reload, use the same PostgreSQL container and run the app on the
+host. Install Rust 1.91, `cargo-leptos`, Node.js, npm and the OpenSSL
+development libraries. Stop the Docker web app first to free port 3000.
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm ci
+make tailwind
+make dev
 ```
 
-Open <http://localhost:3000>.
+The web server applies pending migrations on startup. To apply just the
+PostgreSQL migrations, run `make migrate` with the intended `DATABASE_URL`.
+
+### Manage keys
+
+On [API Keys](http://127.0.0.1:3000/keys), the badge shows the last successful
+API version. Older rows show **v3** for an active enrollment or **v1/v2**
+until the next recorded grant. [Reset Device](ARCHITECTURE.md#key-changes-and-history)
+clears both device bindings and preserves quota. **Hide revoked** saves the
+signed-in admin's preference on the server.
 
 ## Public API
 
-Open the DTO reference for [v1](http://localhost:3000/quickstart?version=v1&view=dto), [v2](http://localhost:3000/quickstart?version=v2&view=dto), or [v3](http://localhost:3000/quickstart?version=v3&view=dto). Each version lists field types, required and nullable values, and nested models. **Copy TypeScript** copies all interfaces for that version. The same models appear in `components.schemas` at [the local OpenAPI endpoint](http://localhost:3000/api-docs/openapi.json).
+| Version | How clients authenticate | Quota on success |
+| --- | --- | --- |
+| [v1](http://127.0.0.1:3000/quickstart?version=v1) | API key and device ID | Deducts the requested usage |
+| [v2](http://127.0.0.1:3000/quickstart?version=v2) | Compatibility alias of v1 | Same balance and rules as v1 |
+| [v3](http://127.0.0.1:3000/quickstart?version=v3) | Enrolled installation and signed challenge | One shared unit per new renewal |
 
-V3 types describe decoded claims and JOSE headers. Use a JSON body for the challenge and compact JOSE strings for activation, recovery, and renewal. The manifest request has no body.
-
-| Quickstart on the local server | Authentication | Successful result | Business quota |
-| --- | --- | --- | --- |
-| [v1](http://localhost:3000/quickstart?version=v1) | Key and device ID as JSON | License details and remaining quota | Deducts usage |
-| [v2](http://localhost:3000/quickstart?version=v2) | Compatibility alias of v1 | Same JSON as v1 | Shares the v1 balance |
-| [v3](http://localhost:3000/quickstart?version=v3) | Enrolled installation and signed challenge | Signed, encrypted lease valid for at most five minutes | One shared unit per successful renewal |
-
-V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://koentji.lorongdimensi.com>. Self-hosted instances need a configured provider and enabled issuance for v3.
+Open [Swagger UI](http://127.0.0.1:3000/docs/) or the [OpenAPI schema](http://127.0.0.1:3000/api-docs/openapi.json).
+The [v1](http://127.0.0.1:3000/quickstart?version=v1&view=dto),
+[v2](http://127.0.0.1:3000/quickstart?version=v2&view=dto) and
+[v3](http://127.0.0.1:3000/quickstart?version=v3&view=dto) DTO pages list
+field types and offer **Copy TypeScript**.
 
 ### `POST /v1/auth` and `POST /v2/auth`
+
+Send an existing key and the caller's device ID as JSON.
 
 ```json
 {
@@ -78,91 +119,83 @@ V1 and v2 are supported in production. The opt-in v3 pilot is live at <https://k
 }
 ```
 
-`rate_limit_usage` accepts positive numbers, including fractions. Omitting it or sending a nonpositive number counts as one unit. The server rounds `rate_limit_remaining` up to an integer. Every request also emits a per-request analytics event to ClickHouse. The response envelope is frozen for compatibility.
+Positive fractional usage is valid. Missing or nonpositive usage costs one
+unit. The ledger retains fractions and the response rounds
+`rate_limit_remaining` up to an integer. Both versions keep the same response
+fields and bilingual errors.
 
-| Status | Meaning                                                  |
-|--------|----------------------------------------------------------|
-| 200    | Key valid; envelope reports subscription + remaining quota |
-| 401    | Unknown, revoked or expired key, device mismatch, or ended trial |
-| 429    | Rate limit exceeded                                      |
-
-`/v2/auth` is a compatibility alias using the same request, quota policy, response fields, and error messages. Eligible licenses retain both legacy paths after v3 enrollment, with their existing device binding, expiry, revocation and quota checks.
+| HTTP status | Meaning |
+| --- | --- |
+| 200 | Authorized, with subscription and remaining quota |
+| 400 or 413 | Invalid JSON or content type, or the request body exceeds the limit |
+| 401 | Unknown, revoked or expired key, device mismatch or ended trial |
+| 429 | Insufficient quota |
+| 500 | Backend failure |
 
 ### Auth v3 production pilot
 
-Start with the [add-on integration guide](docs/addon-v3-integration.md) for first sign-in, automatic refresh, restart recovery and pilot checks. Production uses a [signed manifest](docs/auth-v3-server.md#add-on-ids-and-rollout) with `*` to accept all valid add-on IDs. Use your own concrete ID in requests. See the [web Quickstart](https://koentji.lorongdimensi.com/quickstart?version=v3) and [v3 DTOs](https://koentji.lorongdimensi.com/quickstart?version=v3&view=dto). Each license row supports one active v3 installation. Switching add-ons requires an operator reset and fresh keys. Distribute the [production public trust bundle](docs/auth-v3-production-trust.json) through your trusted release channel.
+Start with the [add-on guide](docs/addon-v3-integration.md) and the
+[production Quickstart](https://koentji.lorongdimensi.com/quickstart?version=v3).
+Distribute the [public trust bundle](docs/auth-v3-production-trust.json)
+through a trusted release channel. Verify `GET /v3/keys` before enrollment.
+Production accepts valid add-on IDs under a signed wildcard. Send your
+concrete ID in each request.
 
-Verify the manifest from `GET /v3/keys` and obtain a fresh signed challenge from `POST /v3/challenge` for each operation. Enroll an existing license with `POST /v3/activate`, then use the registered installation key to renew through `POST /v3/auth`. Both operations require signed and encrypted envelopes. A v3 **429** indicates service throttling or insufficient license quota for renewal. Clients must never automatically fall back to v1 or v2 on failure.
+Obtain a fresh challenge at `POST /v3/challenge` using JSON. Send compact
+JOSE messages to `POST /v3/activate` and `POST /v3/auth`. Each license row
+supports one active installation. Leases last at most five minutes.
+Challenges, enrollment, recovery, failures and exact retries are free.
+HTTP 429 can mean service throttling or insufficient renewal quota.
 
-See [the server protocol and test guide](docs/auth-v3-server.md) and [the cryptographic profile](docs/auth-v3-crypto-profile.md). V3 uses shared PostgreSQL challenge, retry, and enrollment state and issues signed and encrypted responses. Each new successful `/v3/auth` call deducts one unit from the same balance used by v1 and v2. Challenges, enrollment, recovery, failures and exact retries are free. Add-on migration is a separate step. See [validation results and release limits](docs/auth-v3-validation.md).
-
-New analytics events contain numeric identities and generated labels rather than raw credentials. Legacy success responses and existing database/history rows retain their compatibility requirements.
-
-Interactive OpenAPI docs at <http://localhost:3000/docs/> when the server is running.
+Enrolled keys remain eligible for v1/v2. Never downgrade automatically after
+a failed v3 call. See the [server contract](docs/auth-v3-server.md) and
+[cryptographic profile](docs/auth-v3-crypto-profile.md) for verification,
+retry and recovery rules.
 
 ## Environment
 
-See [.env.example](.env.example). Required in every environment:
+[.env.example](.env.example) contains development values. Keep production
+credentials out of the repository. The web binary reads the following settings.
 
-| Variable                | Default         | Purpose                                          |
-|-------------------------|-----------------|--------------------------------------------------|
-| `DATABASE_URL`          | —               | Postgres DSN                                     |
-| `SECRET_KEY`            | —               | Cookie signing key (≥ 64 bytes)                  |
-| `ADMIN_USERNAME`        | `admin`         | Dashboard login                                  |
-| `ADMIN_PASSWORD_HASH`   | —               | **Use in production.** argon2id PHC string; generate via `make hash-admin-password PASSWORD=...` |
-| `ADMIN_PASSWORD`        | `admin`         | Plaintext fallback — dev/e2e only; logs a warning at boot |
-| `AUTH_CACHE_TTL_SECONDS`| `900`           | Moka auth-cache TTL                              |
-| `COOKIE_SECURE`         | `true`          | Set to `false` only for plain-HTTP local dev     |
-| `WORKERS`               | `4`             | Actix worker threads                             |
-| `CLICKHOUSE_URL`        | —               | ClickHouse HTTP DSN (e.g. `http://clickhouse:8123/default`) |
-| `CLICKHOUSE_PASSWORD`   | —               | ClickHouse password                              |
+| Variable | Behavior |
+| --- | --- |
+| `DATABASE_URL` | Required PostgreSQL connection string for the web server and migration runner. |
+| `COOKIE_SECURE` | Defaults to `true`. The sample sets it to `false` for local HTTP. |
+| `SECRET_KEY` | Use a random session key of at least 64 bytes. Secure mode requires it. |
+| `ADMIN_USERNAME` | Defaults to `admin`. |
+| `ADMIN_PASSWORD_HASH` | Argon2id PHC hash. Required in secure mode and takes precedence over plaintext. |
+| `ADMIN_PASSWORD` | Plaintext fallback for local development only. |
+| `CLICKHOUSE_URL` | Optional analytics URL containing the user, password and database. `CLICKHOUSE_PASSWORD` configures the bundled ClickHouse service. |
+| `AUTH_CACHE_TTL_SECONDS` | Defaults to 900. PostgreSQL decides authorization. |
+| `WORKERS` | Defaults to four Actix workers. |
 
 ## Makefile
 
-Every non-trivial command has a target. Run `make` (or `make help`) for the full list. Daily drivers:
-
-| Target                    | What it does                                                                |
-|---------------------------|-----------------------------------------------------------------------------|
-| `make dev`                | dev server with live reload                                                 |
-| `make migrate`            | apply pending SQL migrations                                                |
-| `make check`              | `fmt --check` + `clippy -D warnings` + `cargo test` — the safety gate       |
-| `make test-e2e`           | Playwright suite (admin CRUD + `/v1/auth` contract + hydration smoke)       |
-| `make hash-admin-password`| print an argon2id hash for `ADMIN_PASSWORD_HASH`                            |
-| `make docker-up`          | start the full stack                                                        |
-| `make refactor-status`    | show the staged refactor checklist                                          |
-
-## Repository layout
-
-```
-src/
-├── main.rs              Actix server wiring (use cases live in application/)
-├── app.rs               Leptos router
-├── auth.rs              Admin login/logout server fns
-├── db.rs                Pool + migration runner
-├── domain/              Entities, value objects, ports, events — no framework deps
-├── application/         Use cases (Authenticate, IssueKey, RevokeKey, …)
-├── infrastructure/      Postgres repositories, Moka cache, argon2, telemetry
-├── interface/http/      Actix adapters: /v1/auth endpoint, i18n, /healthz, /readyz
-├── server/              Leptos server functions (thin adapters to application/)
-└── ui/                  Leptos components organised by feature folder
-    ├── design/          Tokens + primitives (Button, Input, Modal, DataTable, …)
-    ├── shell/           Layout + nav
-    ├── keys/ subscriptions/ rate_limits/ dashboard/ admin_access/ analytics/ marketing/
-migrations/              SQL migrations (embedded into the binary)
-clickhouse/migrations/   ClickHouse migrations (embedded into the binary)
-tests/                   Rust integration tests (Postgres-backed harness)
-end2end/                 Playwright e2e suite
-```
+Run `make help` for the target list. Use `make dev` for live reload,
+`make build` for a release build and `make version` to inspect the package
+version. For an admin hash, the underlying helper also accepts a password
+on standard input with `cargo run --features ssr --bin hash-admin-password`.
 
 ## Testing
 
-```bash
-make check     # fmt + clippy + unit/integration tests
-make test-e2e  # Playwright suite against a live server
-```
+Use a disposable PostgreSQL instance. The Rust harness creates
+`koentji_rs_test` and resets shared tables. Set `KOENTJI_TEST_MAINTENANCE_URL`
+to the maintenance database if you use a different host or port.
 
-Integration tests share one Postgres DB and coordinate via a single `reset()` helper — the `Makefile` wraps them in `--test-threads=1` so the truncate doesn't race.
+- `make check` runs formatting, Clippy and the serial Rust tests.
+- The [Docker test setup](docs/auth-v3-validation.md#reproduction) runs the Rust suite against isolated PostgreSQL.
+- `make test-e2e` runs the browser and API suite after [end-to-end setup](end2end/README.md).
+- The [verification guide](ARCHITECTURE.md#verification-guide) maps changes to regression tests.
 
 ## Architecture
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, authentication flows and deployment procedures. [AGENTS.md](AGENTS.md) summarizes the rules for working in this repository.
+See the [production topology](ARCHITECTURE.md#production-topology),
+[deployment procedure](ARCHITECTURE.md#build-and-release) and
+[agent guide](AGENTS.md).
+
+### Repository layout
+
+The [code map](ARCHITECTURE.md#bounded-contexts-and-code-boundaries) links
+the HTTP handlers, use cases and domain policies. The [UI](src/ui/) shares
+components between the live app and [mock preview](src/mock/). PostgreSQL
+and [ClickHouse migrations](clickhouse/migrations/) are embedded separately.
