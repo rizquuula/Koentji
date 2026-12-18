@@ -43,7 +43,7 @@
 
 .keys-filter-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(9rem, .38fr) minmax(8rem, .32fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, .38fr) minmax(8rem, .32fr) auto auto;
   gap: 12px;
   align-items: end;
   padding: 14px;
@@ -70,6 +70,29 @@
   border-radius: 8px;
 }
 .keys-filter-bar select { text-overflow: ellipsis; }
+.keys-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding-inline: 4px;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--body);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.keys-visibility::before {
+  content: "";
+  width: 32px;
+  height: 18px;
+  border-radius: 99px;
+  background: radial-gradient(circle at 9px center, var(--panel) 6px, transparent 7px) var(--muted);
+}
+.keys-visibility[aria-checked="true"]::before {
+  background: radial-gradient(circle at 23px center, var(--on-primary) 6px, transparent 7px) var(--primary);
+}
+.keys-visibility:disabled { opacity: .55; }
 .keys-search { position: relative; }
 .keys-search svg {
   position: absolute;
@@ -341,12 +364,15 @@ p.keys-form-hint { margin-top: 5px; }
   .keys-pagination .keys-button { min-height: 44px; }
 }
 
-@container keys-page (max-width: 42rem) {
+@container keys-page (max-width: 51rem) {
   .keys-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
   .keys-search-field { grid-column: 1 / -1; }
-  .keys-filter-bar .keys-button { justify-self: start; }
+  .keys-visibility { justify-self: start; min-height: 44px; }
+  .keys-filter-bar .keys-button { justify-self: end; }
   .keys-filter-bar .keys-button:disabled { display: none; }
   .keys-filter-bar :is(input, select, .keys-button) { min-height: 44px; }
+}
+@container keys-page (max-width: 42rem) {
   .keys-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -363,5 +389,10 @@ p.keys-form-hint { margin-top: 5px; }
 }
 
 @container keys-page (max-width: 20rem) {
+  .keys-filter-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .keys-filter-field { grid-column: 1 / -1; }
+}
+
+@container keys-page (max-width: 17rem) {
   .keys-filter-bar { grid-template-columns: minmax(0, 1fr); }
 }

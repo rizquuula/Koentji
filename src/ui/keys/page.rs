@@ -2,7 +2,8 @@ use super::clipboard::CopyButton;
 use crate::domain::authentication::device_id::UNCLAIMED_SENTINEL;
 use crate::models::AuthenticationKey;
 use crate::services::{
-    list_key_subscriptions, list_keys, reset_device, reset_rate_limit, revoke_key, unrevoke_key,
+    list_key_subscriptions, list_keys, reset_device, reset_rate_limit, revoke_key,
+    set_hide_revoked, unrevoke_key,
 };
 use crate::ui::design::modal::{ConfirmModal, Modal};
 use crate::ui::design::toast::use_toast;
@@ -74,6 +75,41 @@ pub fn KeysPage() -> impl IntoView {
     let list_failed = move || {
         keys_resource.with(|loaded| loaded.as_ref().is_some_and(|(_, result)| result.is_err()))
     };
+    // The previous rows and preference can remain visible during a refresh.
+    let list_ready = Signal::derive(move || {
+        keys_resource.with(
+            |loaded| matches!(loaded, Some((refresh, Ok(_))) if *refresh == refresh_counter.get()),
+        )
+    });
+
+    // The explicit Revoked view temporarily overrides the saved preference.
+    let revoked_only = move || status_filter.with(|status| status == "revoked");
+    let hide_revoked = Signal::derive(move || {
+        !revoked_only()
+            && keys_resource
+                .with(|loaded| matches!(loaded, Some((_, Ok(data))) if data.hide_revoked))
+    });
+    let saving_visibility = RwSignal::new(false);
+    let toggle_visibility = move |_| {
+        if saving_visibility.get_untracked() {
+            return;
+        }
+        let next = !hide_revoked.get_untracked();
+        saving_visibility.set(true);
+        leptos::task::spawn_local(async move {
+            let result = set_hide_revoked(next).await;
+            if result.is_ok() && page.try_get_untracked().is_some_and(|page| page > 1) {
+                set_page.set(None);
+            } else {
+                // Reload even after a lost response to recover the saved value.
+                let _ = refresh_counter.try_update(|count| *count += 1);
+            }
+            let _ = saving_visibility.try_set(false);
+            if result.is_err() {
+                toast.error("Could not confirm the Hide revoked setting. Please try again.");
+            }
+        });
+    };
 
     let confirmation = RwSignal::new(None::<(KeyAction, i32, String)>);
     let request_action = move |action, (id, masked_key)| {
@@ -143,16 +179,8 @@ pub fn KeysPage() -> impl IntoView {
 
     let device_confirmation = RwSignal::new(None::<AuthenticationKey>);
     let device_reset_pending = RwSignal::new(false);
-    // A finished reset can leave the previous rows visible while the list reloads.
-    let device_reset_disabled = Signal::derive(move || {
-        device_reset_pending.get()
-            || keys_resource.with(|loaded| {
-                let requested = refresh_counter.get();
-                loaded
-                    .as_ref()
-                    .is_none_or(|(refresh, _)| *refresh != requested)
-            })
-    });
+    let device_reset_disabled =
+        Signal::derive(move || device_reset_pending.get() || !list_ready.get());
     let request_device_reset = Callback::new(move |key| {
         if !device_reset_disabled.get_untracked() {
             device_confirmation.set(Some(key));
@@ -324,6 +352,25 @@ pub fn KeysPage() -> impl IntoView {
                             <option value="revoked" selected=move || status_filter.get() == "revoked">"Revoked"</option>
                         </select>
                     </div>
+                    <Transition fallback=|| view! {
+                        <button type="button" class="keys-visibility" disabled>"Hide revoked"</button>
+                    }>
+                        <button
+                            type="button"
+                            class="keys-visibility"
+                            role="switch"
+                            aria-checked=move || hide_revoked.get().to_string()
+                            title=move || if revoked_only() {
+                                "The Revoked view temporarily overrides this setting."
+                            } else {
+                                "Save this preference for your account."
+                            }
+                            disabled=move || revoked_only() || saving_visibility.get() || !list_ready.get()
+                            on:click=toggle_visibility
+                        >
+                            "Hide revoked"
+                        </button>
+                    </Transition>
                     <button
                         type="button"
                         class="keys-button keys-button-secondary"

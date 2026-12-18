@@ -253,6 +253,10 @@ The [shell](src/ui/shell/) and [shared controls](src/ui/design/) use
 and dark modes. The browser keeps theme and navigation preferences in
 `localStorage`. The [keys page](src/ui/keys/page.rs) keeps search, page,
 subscription and status in URL parameters so navigation preserves filters.
+**Hide revoked** is saved per admin username in PostgreSQL by the
+[key service](src/server/key_service.rs) using [migration 014](migrations/014_admin_key_preferences.sql).
+It defaults to off. Selecting **Revoked** temporarily overrides the preference.
+Clearing filters restores the saved view.
 The [shared modal](src/ui/design/modal.rs) manages keyboard focus, Escape
 and focus restoration so individual pages can reuse the same behavior.
 

@@ -8,12 +8,24 @@ pub async fn list_keys(
     subscription: String,
     status: String,
 ) -> Result<KeyListResponse, ServerFnError> {
-    super::require_admin().await?;
+    let admin_username = super::require_admin().await?;
 
     use leptos_actix::extract;
     use sqlx::PgPool;
 
     let pool = extract::<actix_web::web::Data<PgPool>>().await?;
+    let hide_revoked = sqlx::query_scalar::<_, bool>(
+        "SELECT hide_revoked FROM admin_key_preferences WHERE admin_username = $1",
+    )
+    .bind(&admin_username)
+    .fetch_optional(pool.get_ref())
+    .await
+    .map_err(|e| {
+        log::error!("Failed to load API key preferences: {e}");
+        ServerFnError::new("Could not load API key preferences.")
+    })?
+    .unwrap_or_default();
+
     let page = page.max(1);
     let per_page = 20;
     let offset = i64::from(page - 1) * i64::from(per_page);
@@ -48,6 +60,7 @@ pub async fn list_keys(
             "expired_at IS NOT NULL AND expired_at <= NOW() AND deleted_at IS NULL".to_string(),
         ),
         "revoked" => conditions.push("deleted_at IS NOT NULL".to_string()),
+        _ if hide_revoked => conditions.push("deleted_at IS NULL".to_string()),
         _ => {}
     }
 
@@ -105,7 +118,33 @@ pub async fn list_keys(
         total,
         page,
         per_page,
+        hide_revoked,
     })
+}
+
+#[server]
+pub async fn set_hide_revoked(hide_revoked: bool) -> Result<(), ServerFnError> {
+    let admin_username = super::require_admin().await?;
+
+    use leptos_actix::extract;
+    use sqlx::PgPool;
+
+    let pool = extract::<actix_web::web::Data<PgPool>>().await?;
+    sqlx::query(
+        "INSERT INTO admin_key_preferences (admin_username, hide_revoked)
+         VALUES ($1, $2)
+         ON CONFLICT (admin_username) DO UPDATE SET hide_revoked = EXCLUDED.hide_revoked",
+    )
+    .bind(&admin_username)
+    .bind(hide_revoked)
+    .execute(pool.get_ref())
+    .await
+    .map_err(|e| {
+        log::error!("Failed to save API key preferences: {e}");
+        ServerFnError::new("Could not save API key preferences.")
+    })?;
+
+    Ok(())
 }
 
 #[server]

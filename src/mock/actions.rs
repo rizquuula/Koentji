@@ -8,6 +8,12 @@ use std::{cmp::Reverse, collections::BTreeMap};
 const PAGE_SIZE: i32 = 20;
 const ADMIN: &str = "Demo";
 
+pub async fn set_hide_revoked(hide_revoked: bool) -> Result<(), ServerFnError> {
+    let mut state = load();
+    state.hide_revoked = hide_revoked;
+    save(&state)
+}
+
 pub async fn list_keys(
     page: i32,
     search: String,
@@ -52,7 +58,7 @@ pub async fn list_keys(
             }
             "expired" => key.deleted_at.is_none() && key.expired_at.is_some_and(|date| date <= now),
             "revoked" => key.deleted_at.is_some(),
-            _ => true,
+            _ => !state.hide_revoked || key.deleted_at.is_none(),
         })
         .collect();
 
@@ -72,6 +78,7 @@ pub async fn list_keys(
             .take(PAGE_SIZE as usize)
             .collect(),
         total,
+        hide_revoked: state.hide_revoked,
         page,
         per_page: PAGE_SIZE,
     })

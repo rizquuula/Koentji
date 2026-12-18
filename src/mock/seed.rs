@@ -58,6 +58,7 @@ pub(super) fn sample() -> State {
     ];
     let mut state = State {
         keys: Vec::new(),
+        hide_revoked: false,
         plans,
         intervals,
         activity: Vec::new(),

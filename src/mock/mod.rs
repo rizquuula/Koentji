@@ -23,6 +23,8 @@ pub fn start() {
 #[derive(Serialize, Deserialize)]
 struct State {
     keys: Vec<AuthenticationKey>,
+    #[serde(default)]
+    hide_revoked: bool,
     plans: Vec<SubscriptionType>,
     intervals: Vec<RateLimitInterval>,
     activity: Vec<AuditEntry>,

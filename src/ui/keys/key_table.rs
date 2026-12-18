@@ -82,6 +82,8 @@ pub fn KeyTable(
                                         "Try a different search or clear the filters."
                                     } else if page.get() > 1 {
                                         "Go back to see earlier results."
+                                    } else if data.with(|list| list.as_ref().is_some_and(|list| list.hide_revoked)) {
+                                        "Turn off Hide revoked to include revoked keys."
                                     } else {
                                         "Create an API key to grant access to a device."
                                     }

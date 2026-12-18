@@ -209,6 +209,8 @@ pub struct UpdateRateLimitIntervalRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyListResponse {
     pub keys: Vec<AuthenticationKey>,
+    #[serde(default)]
+    pub hide_revoked: bool,
     pub total: i64,
     pub page: i32,
     pub per_page: i32,
