@@ -8,11 +8,13 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://koentji-demo.reliablehull64.chatgpt.site/">Live demo</a></strong> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#public-api">Public API</a> ·
   <a href="#environment">Configuration</a> ·
   <a href="#testing">Testing</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="#contributing">Contributing</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
 
@@ -29,25 +31,27 @@
 
 ## Quick start
 
-The [browser preview](#try-the-ui-with-sample-data) includes the fictional
-keys and simulated traffic shown above. For a working API,
+Open the [live demo](https://koentji-demo.reliablehull64.chatgpt.site/) to explore the dashboard
+with fictional keys and simulated traffic. No sign-in or setup is required.
+For a working API,
 [start PostgreSQL](#start-postgresql-for-local-development) and run the web
 app [in Docker](#with-docker-recommended) or [on your host](#local-development).
 
 ### Try the UI with sample data
 
-The first build needs Docker, Node.js, npm and internet access.
+In the demo, select **View keys** under **Expiring Soon** to see which keys
+expire in the next 90 days. Changes stay in the current tab. **Mock · Reset**
+restores the 36 sample keys. Use only fictional data.
+
+To run the same preview locally, install Docker, Node.js and npm. The first
+build needs internet access.
 
 ```sh
 make mock
 ```
 
-Open the [sample dashboard](http://127.0.0.1:17431/dashboard) and select
-**View keys** under **Expiring Soon** to see which keys expire in the next
-90 days. Edits survive reloads in the same tab. **Mock · Reset** restores
-the 36 sample keys.
-
-Use only fictional data. The preview runs entirely in the browser, so
+Open the [local dashboard](http://127.0.0.1:17431/dashboard). Both previews
+run entirely in the browser, so
 **API Docs** opens the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
 
 | Preview task | Command |
@@ -221,7 +225,25 @@ to the maintenance database if you use a different host or port.
 - `make test-e2e` runs the browser and API suite after [end-to-end setup](end2end/README.md).
 - The [verification guide](ARCHITECTURE.md#verification-guide) maps changes to regression tests.
 
+## Contributing
+
+Found a bug or have an idea? [Open an issue](https://github.com/rizquuula/Koentji/issues/new)
+with a reproducible example or a description of your use case. The
+[contributor guide](CONTRIBUTING.md) covers setup, testing and pull requests.
+For suspected vulnerabilities, follow the [private reporting instructions](SECURITY.md).
+
 ## Architecture
+
+### Production use
+
+Koentji runs in production as two services. The web app handles the dashboard
+and device-bound API keys. The v3 issuer renews short-lived leases for
+[add-ons](docs/addon-v3-integration.md). Both use the same PostgreSQL
+license records, so a revocation applies across all three API versions.
+
+The [deployment record](docs/auth-v3-validation.md) documents migration
+checks, client compatibility and rollback tests for the
+[v0.8.0 web release](https://github.com/rizquuula/Koentji/releases/tag/v0.8.0).
 
 ### Stack
 
@@ -237,5 +259,5 @@ components between the live app and [mock preview](src/mock/). PostgreSQL
 and [ClickHouse migrations](clickhouse/migrations/) are embedded separately.
 
 See the [production topology](ARCHITECTURE.md#production-topology),
-[deployment procedure](ARCHITECTURE.md#build-and-release),
-[release record](docs/auth-v3-validation.md) and [agent guide](AGENTS.md).
+[deployment procedure](ARCHITECTURE.md#build-and-release) and
+[agent guide](AGENTS.md).
