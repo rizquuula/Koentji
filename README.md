@@ -1,31 +1,61 @@
-# Koentji
+<h1 align="center">
+  <img src="public/koentji.svg" width="36" height="36" alt="" align="absmiddle">
+  Koentji
+</h1>
 
-Koentji manages API keys, device bindings, subscriptions and usage quotas.
-The Rust web app serves the Leptos dashboard and the v1/v2 JSON API.
-A separate production service issues signed, encrypted v3 leases.
+<p align="center">
+  A self-hosted Rust service for API keys, device binding and subscription quotas.
+</p>
 
-[Quick start](#quick-start) · [Public API](#public-api) · [Testing](#testing) · [Architecture](ARCHITECTURE.md) · [Release record](docs/auth-v3-validation.md)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#public-api">Public API</a> ·
+  <a href="#environment">Configuration</a> ·
+  <a href="#testing">Testing</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="LICENSE">MIT license</a>
+</p>
 
-## Stack
+[![Dashboard showing key status, daily key creation and upcoming expirations][dashboard]][dashboard]
 
-Actix Web serves the Leptos UI with server-side rendering, WebAssembly
-hydration and Tailwind CSS. SQLx connects to PostgreSQL for license and
-quota decisions. Moka caches snapshots. ClickHouse stores optional analytics.
+| API keys | Analytics |
+| :--- | :--- |
+| [![Enterprise keys with device bindings, enrollment status and remaining quota][keys]][keys] | [![Hourly traffic chart comparing allowed and denied requests over seven days][analytics]][analytics] |
+| Check device bindings and remaining quota. | Track requests, denial rates and p95 latency. |
+
+[dashboard]: docs/screenshots/dashboard.png
+[keys]: docs/screenshots/api-keys.png
+[analytics]: docs/screenshots/analytics.png
 
 ## Quick start
 
+The [browser preview](#try-the-ui-with-sample-data) includes the fictional
+keys and simulated traffic shown above. For a working API,
+[start PostgreSQL](#start-postgresql-for-local-development) and run the web
+app [in Docker](#with-docker-recommended) or [on your host](#local-development).
+
 ### Try the UI with sample data
 
-Run `make mock` and open the [sample dashboard](http://127.0.0.1:17431/dashboard).
-The first build needs Docker, Node.js, npm and internet access. The preview
-runs entirely in the browser with 36 fictional keys and simulated analytics.
-Use fictional data only.
-Edits survive reloads in the same tab. **Mock · Reset** restores the sample data.
+The first build needs Docker, Node.js, npm and internet access.
 
-The preview has no live API. **API Docs** opens the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
-Use `make mock-serve` to reuse the cached bundle offline, or
-`MOCK_PORT=17432 make mock-serve` to change ports. Run `make mock` after
-editing the source and `make mock-build` to force a rebuild.
+```sh
+make mock
+```
+
+Open the [sample dashboard](http://127.0.0.1:17431/dashboard) and select
+**View keys** under **Expiring Soon** to see which keys expire in the next
+90 days. Edits survive reloads in the same tab. **Mock · Reset** restores
+the 36 sample keys.
+
+Use only fictional data. The preview runs entirely in the browser, so
+**API Docs** opens the [DTO reference](http://127.0.0.1:17431/quickstart?view=dto).
+
+| Preview task | Command |
+| --- | --- |
+| Reuse the cached bundle offline | `make mock-serve` |
+| Serve the cached bundle on another port | `MOCK_PORT=17432 make mock-serve` |
+| Rebuild after editing the source and start the preview | `make mock` |
+| Force a rebuild without starting the preview | `make mock-build` |
 
 ### Start PostgreSQL for local development
 
@@ -94,6 +124,10 @@ clears both device bindings and preserves quota. **Hide revoked** saves the
 signed-in admin's preference on the server.
 
 ## Public API
+
+All three versions draw from the same quota for a given key. The web app
+serves the v1/v2 JSON API. A separate production service issues signed,
+encrypted v3 leases.
 
 | Version | How clients authenticate | Quota on success |
 | --- | --- | --- |
@@ -189,9 +223,11 @@ to the maintenance database if you use a different host or port.
 
 ## Architecture
 
-See the [production topology](ARCHITECTURE.md#production-topology),
-[deployment procedure](ARCHITECTURE.md#build-and-release) and
-[agent guide](AGENTS.md).
+### Stack
+
+Actix Web serves the Leptos UI with server-side rendering, WebAssembly
+hydration and Tailwind CSS. SQLx connects to PostgreSQL for license and
+quota decisions. Moka caches snapshots. ClickHouse stores optional analytics.
 
 ### Repository layout
 
@@ -199,3 +235,7 @@ The [code map](ARCHITECTURE.md#bounded-contexts-and-code-boundaries) links
 the HTTP handlers, use cases and domain policies. The [UI](src/ui/) shares
 components between the live app and [mock preview](src/mock/). PostgreSQL
 and [ClickHouse migrations](clickhouse/migrations/) are embedded separately.
+
+See the [production topology](ARCHITECTURE.md#production-topology),
+[deployment procedure](ARCHITECTURE.md#build-and-release),
+[release record](docs/auth-v3-validation.md) and [agent guide](AGENTS.md).
