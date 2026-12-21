@@ -207,25 +207,31 @@ credentials out of the repository. The web binary reads the following settings.
 | `AUTH_CACHE_TTL_SECONDS` | Defaults to 900. PostgreSQL decides authorization. |
 | `WORKERS` | Defaults to four Actix workers. |
 
-### Private membership sandbox
+### Private membership listener
 
-The web binary can run a second listener for a trusted service that verifies
-email ownership. The listener is disabled by default. Use a separate test
-instance with disposable data and its own credentials. Never connect this
-integration to a live Koentji instance. The database name must end in
-`_sandbox` or `_test`. Startup checks the name before running migrations.
+The web binary can run a separate listener for a trusted service that verifies
+email ownership. It is disabled by default. Keep its port out of public ingress
+and restrict network access to the caller. Use separate credentials for each
+environment. Both web startup and `run-migrations` check the connected database
+before applying migrations when the listener is configured.
 
-| Variable | Sandbox setting |
+| Variable | Setting |
 | --- | --- |
-| `KOENTJI_MEMBERSHIP_SANDBOX` | Set to `true` only on the test instance. |
-| `KOENTJI_MEMBERSHIP_ADDR` | Bind a private address such as `127.0.0.1:3010`. Keep this port out of public ingress. |
+| `KOENTJI_MEMBERSHIP_SANDBOX` | Set to `true` only on a disposable instance whose database name ends in `_sandbox` or `_test`. Keep production database and TLS settings empty in this mode. |
+| `KOENTJI_MEMBERSHIP_PRODUCTION_DATABASE` | To opt into production, set the exact database name, leave sandbox mode off and keep `COOKIE_SECURE=true`. Test and sandbox suffixes are rejected. |
+| `KOENTJI_MEMBERSHIP_TLS_CERT` | Production requires a PEM certificate chain file path. The certificate must cover the private hostname used by the caller. |
+| `KOENTJI_MEMBERSHIP_TLS_KEY` | Mount the matching unencrypted PEM private key file with restricted permissions and set its path here. Restart the server after rotation. |
+| `KOENTJI_MEMBERSHIP_ADDR` | Bind a private address such as `127.0.0.1:3010`. |
 | `KOENTJI_MEMBERSHIP_TOKEN` | Generate a dedicated random token with `openssl rand -hex 32`. Keep it on the two servers only. The minimum is 32 printable ASCII characters without spaces. |
-| `KOENTJI_MEMBERSHIP_APPS` | Map each app slug to a distinct active test subscription type, for example `{"otoping":"pro"}`. Reserve that type for this app in the sandbox. |
+| `KOENTJI_MEMBERSHIP_APPS` | Map each app slug to a distinct active subscription type dedicated to that app, for example `{"otoping":"otoping_monthly"}`. Only production accepts an explicit `{}`, which returns empty lists and rejects every grant. |
 
-Send JSON by POST with `Authorization: Bearer <service-token>` over loopback
-or a private TLS tunnel. Derive the email from the caller's verified identity.
-Only the trusted service can make this assertion. Leave device IDs, credentials
-and unrelated fields out of both requests.
+Use HTTPS in production and verify the server certificate against the expected
+CA and hostname. Sandbox HTTP requires loopback or a private TLS tunnel. Send
+JSON by POST with `Authorization: Bearer <service-token>` and exactly one
+`X-Koentji-Membership-Mode` header set to `production` or `sandbox`. An invalid
+token returns HTTP 401. A missing, duplicate or mismatched mode returns HTTP
+403. Derive the email from the caller's verified identity. Leave device IDs,
+credentials and unrelated fields out of both request bodies.
 
 - `/internal/v1/memberships/list` accepts `{"email":"member@example.org"}`.
   The response contains `apps` eligible for a grant and `memberships` with
@@ -244,8 +250,9 @@ unclaimed key with the subscription defaults. **An operator must deliver that ke
 separately** using the existing secure process. The API never returns it.
 Renewal preserves bindings and quota. Ambiguous, revoked-only and permanent
 licenses are excluded from `apps` and return HTTP 409 on grant. An operator must
-resolve those cases. The mapping does not change how existing clients
-authenticate or enforce product scope.
+resolve those cases. Review existing keys before enabling a mapping. A shared
+subscription tier could renew an unrelated app for the same email. The mapping
+does not change how existing clients authenticate or enforce product scope.
 
 Run `cargo test --features ssr --test memberships -- --test-threads=1` with
 `KOENTJI_TEST_MAINTENANCE_URL` pointing to a disposable PostgreSQL server.

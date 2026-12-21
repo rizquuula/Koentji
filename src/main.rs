@@ -143,7 +143,11 @@ async fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|s| s.as_str()) == Some("run-migrations") {
         dotenvy::dotenv().ok();
+        let memberships = koentji::interface::http::memberships::MembershipApi::from_environment()?;
         let pool = koentji::db::create_pool().await;
+        if let Some(api) = memberships {
+            api.verify_database(&pool).await?;
+        }
         koentji::db::run_migrations(&pool).await;
         println!("All migrations done.");
         return Ok(());
@@ -279,11 +283,16 @@ async fn main() -> std::io::Result<()> {
     }
 
     let memberships = koentji::interface::http::memberships::MembershipApi::from_environment()?;
+    if !cookie_secure && memberships.as_ref().is_some_and(|api| api.is_production()) {
+        return Err(std::io::Error::other(
+            "Production memberships require COOKIE_SECURE=true",
+        ));
+    }
     tracing::info!("Starting Koentji server...");
 
     let pool = koentji::db::create_pool().await;
-    if memberships.is_some() {
-        koentji::interface::http::memberships::MembershipApi::verify_database(&pool).await?;
+    if let Some(api) = &memberships {
+        api.verify_database(&pool).await?;
     }
     koentji::db::run_migrations(&pool).await;
 

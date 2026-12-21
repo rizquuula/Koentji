@@ -1,6 +1,8 @@
 #![cfg(feature = "ssr")]
 
 mod common;
+#[path = "common/tls.rs"]
+mod tls;
 
 use std::{net::TcpListener, sync::Arc};
 
@@ -15,8 +17,10 @@ const EMAIL: &str = "member@example.org";
 
 #[test]
 fn private_listener_requires_explicit_complete_configuration() {
-    assert!(MembershipApi::parse("", "", "", "").unwrap().is_none());
-    assert!(MembershipApi::parse("false", "127.0.0.1:3010", TOKEN, APPS).is_err());
+    assert!(MembershipApi::parse("", "", "", "", "", "", "")
+        .unwrap()
+        .is_none());
+    assert!(MembershipApi::parse("false", "", "127.0.0.1:3010", TOKEN, APPS, "", "").is_err());
     for (addr, token, apps) in [
         ("", TOKEN, APPS),
         ("127.0.0.1:3010", "", APPS),
@@ -24,12 +28,13 @@ fn private_listener_requires_explicit_complete_configuration() {
         ("127.0.0.1:3010", TOKEN, "{}"),
         ("127.0.0.1:3010", TOKEN, r#"{"a":"pro","b":"pro"}"#),
     ] {
-        assert!(MembershipApi::parse("true", addr, token, apps).is_err());
+        assert!(MembershipApi::parse("true", "", addr, token, apps, "", "").is_err());
     }
 }
 
 struct Service {
     base: String,
+    client: reqwest::Client,
     pool: sqlx::PgPool,
     server: actix_web::dev::ServerHandle,
 }
@@ -43,7 +48,7 @@ impl Service {
             .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        let api = MembershipApi::parse("true", &addr, TOKEN, APPS)
+        let api = MembershipApi::parse("true", "", &addr, TOKEN, APPS, "", "")
             .unwrap()
             .unwrap();
         let server = api
@@ -53,6 +58,11 @@ impl Service {
         let handle = server.handle();
         actix_web::rt::spawn(server);
         Self {
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .pool_max_idle_per_host(0)
+                .build()
+                .unwrap(),
             base: format!("http://{addr}/internal/v1/memberships"),
             pool,
             server: handle,
@@ -60,12 +70,26 @@ impl Service {
     }
 
     async fn post(&self, route: &str, token: &str, body: Value, expected: u16) -> Value {
-        let response = reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .unwrap()
+        self.post_modes(route, token, body, expected, &["sandbox"])
+            .await
+    }
+
+    async fn post_modes(
+        &self,
+        route: &str,
+        token: &str,
+        body: Value,
+        expected: u16,
+        modes: &[&str],
+    ) -> Value {
+        let mut request = self
+            .client
             .post(format!("{}/{route}", self.base))
-            .bearer_auth(token)
+            .bearer_auth(token);
+        for mode in modes {
+            request = request.header("X-Koentji-Membership-Mode", *mode);
+        }
+        let response = request
             .header("Content-Type", "application/json")
             .body(body.to_string())
             .send()
@@ -183,7 +207,7 @@ async fn listener_rejects_an_unsuffixed_database() {
         .connect_with((*test_pool.connect_options()).clone().database("postgres"))
         .await
         .unwrap();
-    let api = MembershipApi::parse("true", "127.0.0.1:0", TOKEN, APPS)
+    let api = MembershipApi::parse("true", "", "127.0.0.1:0", TOKEN, APPS, "", "")
         .unwrap()
         .unwrap();
     let result = api.start(pool, Arc::new(MokaAuthCache::new(60))).await;
@@ -214,4 +238,160 @@ async fn unsuccessful_operation_record_rolls_back_the_license() {
         1
     );
     service.server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn sandbox_rejects_missing_wrong_and_duplicate_modes() {
+    let service = Service::start().await;
+    for modes in [&[][..], &["production"], &["sandbox", "production"]] {
+        service
+            .post_modes("list", TOKEN, json!({"email":EMAIL}), 403, modes)
+            .await;
+        service
+            .post_modes("grant", TOKEN, grant("blocked", 1), 403, modes)
+            .await;
+    }
+    assert_eq!(service.list().await["memberships"], json!([]));
+    service.server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn production_requires_tls_exact_database_and_matching_requests() {
+    let (key, certificate) = tls::tls_identity(true);
+    let database = format!("memberships_{}", uuid::Uuid::now_v7().simple());
+    let dir = std::env::temp_dir().join(&database);
+    std::fs::create_dir(&dir).unwrap();
+    let cert = dir.join("cert.pem");
+    let private_key = dir.join("key.pem");
+    let cert_pem = certificate.to_pem().unwrap();
+    std::fs::write(&cert, &cert_pem).unwrap();
+    std::fs::write(&private_key, key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+    let cert = cert.to_str().unwrap();
+    let private_key = private_key.to_str().unwrap();
+    let parse = |sandbox, database, apps, cert, key| {
+        MembershipApi::parse(sandbox, database, "127.0.0.1:0", TOKEN, apps, cert, key)
+    };
+    for (sandbox, db, apps, crt, key) in [
+        ("true", database.as_str(), APPS, cert, private_key),
+        ("true", "", APPS, cert, private_key),
+        ("false", "koentji_test", APPS, cert, private_key),
+        ("false", "koentji_sandbox", APPS, cert, private_key),
+        ("false", "", APPS, cert, private_key),
+        ("false", &database, "", cert, private_key),
+        ("false", &database, APPS, "", private_key),
+        ("false", &database, APPS, cert, ""),
+        ("false", &database, APPS, cert, cert),
+    ] {
+        assert!(parse(sandbox, db, apps, crt, key).is_err());
+    }
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_koentji"))
+        .env_clear()
+        .env("COOKIE_SECURE", "false")
+        .env("KOENTJI_MEMBERSHIP_ADDR", "127.0.0.1:0")
+        .env("KOENTJI_MEMBERSHIP_PRODUCTION_DATABASE", &database)
+        .env("KOENTJI_MEMBERSHIP_APPS", "{}")
+        .env("KOENTJI_MEMBERSHIP_TOKEN", TOKEN)
+        .env("KOENTJI_MEMBERSHIP_TLS_CERT", cert)
+        .env("KOENTJI_MEMBERSHIP_TLS_KEY", private_key)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("Production memberships require COOKIE_SECURE=true"));
+
+    let admin = common::test_pool().await;
+    let production = |apps| {
+        parse("false", &database, apps, cert, private_key)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(production(APPS).verify_database(&admin).await.is_err());
+    sqlx::query(&format!("CREATE DATABASE {database}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_with((*admin.connect_options()).clone().database(&database))
+        .await
+        .unwrap();
+    let wrong_db = parse("false", "wrong_database", APPS, cert, private_key)
+        .unwrap()
+        .unwrap();
+    assert!(wrong_db.verify_database(&pool).await.is_err());
+    koentji::db::run_migrations(&pool).await;
+
+    for apps in ["{}", APPS] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = production(apps)
+            .serve(listener, pool.clone(), Arc::new(MokaAuthCache::new(60)))
+            .await
+            .unwrap();
+        let handle = server.handle();
+        actix_web::rt::spawn(server);
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .tls_certs_only([reqwest::Certificate::from_pem(&cert_pem).unwrap()])
+            .build()
+            .unwrap();
+        let service = Service {
+            base: format!("https://{addr}/internal/v1/memberships"),
+            client,
+            pool: pool.clone(),
+            server: handle,
+        };
+        let body = json!({"email":EMAIL});
+        assert!(service
+            .client
+            .post(format!("http://{addr}/internal/v1/memberships/list"))
+            .send()
+            .await
+            .is_err());
+        for modes in [&[][..], &["sandbox"], &["production", "sandbox"]] {
+            service
+                .post_modes("list", TOKEN, body.clone(), 403, modes)
+                .await;
+            service
+                .post_modes("grant", TOKEN, grant("wrong-mode", 1), 403, modes)
+                .await;
+        }
+        let mode = &["production"];
+        service
+            .post_modes("list", "bad", body.clone(), 401, mode)
+            .await;
+        let list = service.post_modes("list", TOKEN, body, 200, mode).await;
+        assert_eq!(list["memberships"], json!([]));
+        if apps == "{}" {
+            assert_eq!(list["apps"], json!([]));
+            service
+                .post_modes("grant", TOKEN, grant("off", 1), 400, mode)
+                .await;
+        } else {
+            assert_eq!(list["apps"], json!(["editor", "reader"]));
+            let mut invalid = grant("extra-field", 1);
+            invalid["device_id"] = json!("attacker");
+            service.post_modes("grant", TOKEN, invalid, 400, mode).await;
+            let first = service
+                .post_modes("grant", TOKEN, grant("new", 1), 200, mode)
+                .await;
+            assert_eq!(
+                first,
+                json!({"app":"reader","status":"active","expires_at":first["expires_at"]})
+            );
+            assert_eq!(
+                first,
+                service
+                    .post_modes("grant", TOKEN, grant("new", 1), 200, mode)
+                    .await
+            );
+        }
+        service.server.stop(false).await;
+    }
+    pool.close().await;
+    sqlx::query(&format!("DROP DATABASE {database} WITH (FORCE)"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

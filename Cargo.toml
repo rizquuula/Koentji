@@ -1,6 +1,6 @@
 [package]
 name = "koentji"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.91"
 default-run = "koentji"
@@ -41,7 +41,7 @@ leptos_actix = { version = "0.8", default-features = false, optional = true }
 # (`Show`/`if`/match) hydrate by raw structure and desync into a tachys
 # `failed_to_cast_marker_node` panic (the `/keys` "unreachable" hydration bug).
 tachys = { version = "0.2", features = ["mark_branches"] }
-actix-web = { version = "4.20.0", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "unicode", "compat", "ws"], optional = true }
+actix-web = { version = "4.20.0", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "unicode", "compat", "ws", "openssl"], optional = true }
 actix-files = { version = "0.6", optional = true }
 cookie = { version = "0.18.3", features = ["private", "key-expansion", "percent-encode"], optional = true }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "derive"], optional = true }
@@ -68,6 +68,7 @@ subtle = { version = "2", optional = true }
 uuid = { version = "1", features = ["v7"], optional = true }
 clickhouse = { version = "0.13", features = ["uuid", "chrono"], optional = true }
 josekit = { version = "=0.10.4", optional = true }
+openssl = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
 hmac = { version = "0.12", optional = true }
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"], optional = true }
@@ -80,7 +81,6 @@ web-sys = { version = "0.3", features = ["Window", "Document", "HtmlDocument", "
 js-sys = "0.3"
 
 [dev-dependencies]
-openssl = "0.10"
 tokio-openssl = "0.6"
 
 [features]
@@ -89,6 +89,7 @@ mock = ["csr", "web-sys/Storage"]
 hydrate = ["leptos/hydrate"]
 ssr = [
     "dep:actix-web",
+    "dep:openssl",
     "dep:actix-files",
     "dep:cookie",
     "dep:leptos_actix",
