@@ -207,6 +207,50 @@ credentials out of the repository. The web binary reads the following settings.
 | `AUTH_CACHE_TTL_SECONDS` | Defaults to 900. PostgreSQL decides authorization. |
 | `WORKERS` | Defaults to four Actix workers. |
 
+### Private membership sandbox
+
+The web binary can run a second listener for a trusted service that verifies
+email ownership. The listener is disabled by default. Use a separate test
+instance with disposable data and its own credentials. Never connect this
+integration to a live Koentji instance. The database name must end in
+`_sandbox` or `_test`. Startup checks the name before running migrations.
+
+| Variable | Sandbox setting |
+| --- | --- |
+| `KOENTJI_MEMBERSHIP_SANDBOX` | Set to `true` only on the test instance. |
+| `KOENTJI_MEMBERSHIP_ADDR` | Bind a private address such as `127.0.0.1:3010`. Keep this port out of public ingress. |
+| `KOENTJI_MEMBERSHIP_TOKEN` | Generate a dedicated random token with `openssl rand -hex 32`. Keep it on the two servers only. The minimum is 32 printable ASCII characters without spaces. |
+| `KOENTJI_MEMBERSHIP_APPS` | Map each app slug to a distinct active test subscription type, for example `{"otoping":"pro"}`. Reserve that type for this app in the sandbox. |
+
+Send JSON by POST with `Authorization: Bearer <service-token>` over loopback
+or a private TLS tunnel. Derive the email from the caller's verified identity.
+Only the trusted service can make this assertion. Leave device IDs, credentials
+and unrelated fields out of both requests.
+
+- `/internal/v1/memberships/list` accepts `{"email":"member@example.org"}`.
+  The response contains `apps` eligible for a grant and `memberships` with
+  `app`, `status` and `expires_at` (UTC or null). States are `active`, `expired`
+  and `revoked`. Missing and inactive mappings are omitted.
+- `/internal/v1/memberships/grant` accepts
+  `{"email":"member@example.org","app":"otoping","months":3,"operation_id":"example-01"}`.
+  Use a unique opaque ID for each grant and repeat it for retries. The response
+  is the original membership result for that operation. Reusing an ID for a
+  different request returns HTTP 409. Expiration advances by 1, 3, 6 or 12 UTC
+  calendar months from the later of the current time and existing expiration.
+
+Matching uses the normalized email and subscription type, with the legacy name
+as a fallback only for records without a type ID. A new grant creates an
+unclaimed key with the subscription defaults. **An operator must deliver that key
+separately** using the existing secure process. The API never returns it.
+Renewal preserves bindings and quota. Ambiguous, revoked-only and permanent
+licenses are excluded from `apps` and return HTTP 409 on grant. An operator must
+resolve those cases. The mapping does not change how existing clients
+authenticate or enforce product scope.
+
+Run `cargo test --features ssr --test memberships -- --test-threads=1` with
+`KOENTJI_TEST_MAINTENANCE_URL` pointing to a disposable PostgreSQL server.
+The tests run a real loopback listener and reset the shared test database.
+
 ## Makefile
 
 Run `make help` for the target list. Use `make dev` for live reload,

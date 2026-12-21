@@ -22,3 +22,5 @@ pub use reassign_device::ReassignDevice;
 pub use reset_rate_limit::ResetRateLimit;
 pub use revoke_key::RevokeKey;
 pub use unrevoke_key::UnrevokeKey;
+
+pub(crate) mod memberships;

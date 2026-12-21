@@ -180,7 +180,7 @@ pub async fn create_key(req: CreateKeyRequest) -> Result<AuthenticationKey, Serv
     use sqlx::PgPool;
     use std::sync::Arc;
 
-    use crate::application::IssueKey;
+    use crate::application::{issue_key::generate_api_key, IssueKey};
     use crate::domain::authentication::{
         AuthKey, DeviceId, IssueKeyCommand, RateLimitAmount, SubscriptionName,
     };
@@ -493,17 +493,6 @@ pub async fn reset_rate_limit(id: i32) -> Result<(), ServerFnError> {
         })?;
 
     Ok(())
-}
-
-#[cfg(feature = "ssr")]
-fn generate_api_key() -> String {
-    use base64::Engine;
-    use rand::RngCore;
-
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    format!("klab_{}", token)
 }
 
 /// Parse the `expired_at` string coming from the admin form. The client now

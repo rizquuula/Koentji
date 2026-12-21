@@ -9,3 +9,5 @@ pub mod auth_endpoint;
 #[cfg(feature = "ssr")]
 pub mod health;
 pub mod i18n;
+#[cfg(feature = "ssr")]
+pub mod memberships;

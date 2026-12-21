@@ -24,3 +24,6 @@ pub mod authentication;
 pub mod errors;
 
 pub use errors::DomainError;
+
+#[cfg(feature = "ssr")]
+pub(crate) mod membership;

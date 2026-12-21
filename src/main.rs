@@ -278,9 +278,13 @@ async fn main() -> std::io::Result<()> {
         )?;
     }
 
+    let memberships = koentji::interface::http::memberships::MembershipApi::from_environment()?;
     tracing::info!("Starting Koentji server...");
 
     let pool = koentji::db::create_pool().await;
+    if memberships.is_some() {
+        koentji::interface::http::memberships::MembershipApi::verify_database(&pool).await?;
+    }
     koentji::db::run_migrations(&pool).await;
 
     let ch_client = koentji::clickhouse_db::create_client().await;
@@ -367,6 +371,10 @@ async fn main() -> std::io::Result<()> {
         koentji::infrastructure::crypto::local_provider::from_environment(&pool, cookie_secure)
             .await?;
 
+    let private_server = match memberships {
+        Some(api) => Some(api.start(pool.clone(), auth_cache_port.clone()).await?),
+        None => None,
+    };
     let server = HttpServer::new(move || {
         let routes = generate_route_list(App);
         let leptos_options = &conf.leptos_options;
@@ -461,7 +469,10 @@ async fn main() -> std::io::Result<()> {
     .bind(&addr)?
     .run();
 
-    let outcome = server.await;
+    let outcome = match private_server {
+        Some(private) => tokio::try_join!(server, private).map(|_| ()),
+        None => server.await,
+    };
     log::info!("HTTP server stopped; closing Postgres pool…");
     shutdown_pool.close().await;
     log::info!("Postgres pool closed; shutdown complete.");

@@ -22,6 +22,16 @@ use crate::domain::authentication::{
     AuditEventPort, DomainEvent, IssueKeyCommand, IssuedKey, IssuedKeyRepository, RepositoryError,
 };
 
+pub(crate) fn generate_api_key() -> String {
+    use base64::Engine;
+    use rand::RngCore;
+
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    format!("klab_{}", token)
+}
+
 pub struct IssueKey {
     repo: Arc<dyn IssuedKeyRepository>,
     audit: Arc<dyn AuditEventPort>,
